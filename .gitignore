@@ -1,0 +1,17 @@
+node_modules/
+.tools/
+engine/
+assets/pieces/
+dist/
+test-output/
+*.log
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.zip
+*.exe
+Thumbs.db
+.vscode/
+.idea/

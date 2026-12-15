@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>Chess Capture</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="recognition.js"></script>
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1><span class="knight">♞</span> Chess Capture</h1>
+      <div class="segmented" role="group" aria-label="My color">
+        <button id="whiteButton" aria-pressed="true"><i></i>White</button>
+        <button id="blackButton" aria-pressed="false"><i></i>Black</button>
+      </div>
+      <button id="pinButton" class="icon" aria-label="Keep on top" aria-pressed="false" title="Keep on top"><svg viewBox="0 0 24 24"><path d="M15 3l6 6-3 1-4 5-1 5-9-9 5-1 5-4zM8 16l-5 5"/></svg></button>
+      <button id="captureButton" class="primary">Capture</button>
+      <button id="liveButton" class="secondary" aria-pressed="false"><i></i><span>Start live</span></button>
+    </header>
+    <div class="workspace">
+      <section class="board-panel">
+        <div class="board-head"><h2 id="turnLabel">Board</h2><button id="selectBoardButton" class="text-button">Select area</button></div>
+        <div class="board-wrap">
+          <div id="board" class="board" aria-label="Detected chess position"></div>
+          <svg id="moveArrow" viewBox="0 0 800 800" aria-hidden="true"></svg>
+          <canvas id="capturedBoard" aria-label="Original captured board" hidden></canvas>
+          <div id="boardEmpty" class="board-empty"><strong>Select a chessboard</strong><p>Click Capture, then drag around all 64 squares.</p><button class="secondary" id="testPositionButton">Try a sample position</button></div>
+        </div>
+        <div class="board-footer"><span id="boardStatus"></span><button id="showCaptureButton" class="text-button" aria-pressed="false" hidden>Show capture</button><button id="clearButton" class="text-button">Reset</button></div>
+        <div id="history" hidden></div>
+      </section>
+      <aside>
+        <section class="result">
+          <div class="row"><h2 id="moveHeading">Suggested moves</h2><select id="moveCount" aria-label="Number of suggested moves"><option value="3">3 moves</option><option value="6" selected>6 moves</option><option value="8">8 moves</option><option value="12">12 moves</option></select></div>
+          <div class="hero"><h2 id="moveTitle"></h2><span id="evaluation"></span></div>
+          <p id="moveDescription"></p>
+          <div id="rankings" hidden>
+            <div class="columns"><span>Rank</span><span>Move</span><span>Squares</span><span>Score</span><span>Vs best</span></div>
+            <div id="candidateMoves" aria-label="Ranked moves"></div>
+            <p class="caption" id="scoreNote"></p>
+            <div class="line-block"><div class="row"><label>Continuation</label><span id="depth"></span></div><p id="continuation"></p></div>
+          </div>
+          <button id="analyzeButton" class="secondary" disabled>Analyze board</button>
+        </section>
+        <details id="positionDetails"><summary>Settings &amp; position <span>⌄</span></summary>
+            <div class="detail-row"><div><label for="displaySelect">Screen</label><select id="displaySelect"></select></div><div><label for="orientation">Bottom of board</label><select id="orientation"><option value="w">White</option><option value="b">Black</option></select></div></div>
+            <div class="detail-row"><div><label for="turnSelect">Side to move</label><select id="turnSelect"><option value="w">White</option><option value="b">Black</option></select></div><div><label for="thinkTime">Think time</label><select id="thinkTime"><option value="100">0.1 s · instant</option><option value="250">0.25 s · fast</option><option value="500" selected>0.5 s · balanced</option><option value="1000">1 second</option><option value="2500">2.5 seconds</option><option value="5000">5 seconds</option><option value="10000">10 seconds</option></select></div></div>
+            <label class="space-top">Castling still allowed</label><div class="castling"><label><input type="checkbox" value="K"> White O-O</label><label><input type="checkbox" value="Q"> White O-O-O</label><label><input type="checkbox" value="k"> Black O-O</label><label><input type="checkbox" value="q"> Black O-O-O</label></div>
+            <label for="epSquare" class="space-top">En passant target</label><input id="epSquare" type="text" value="-" maxlength="2" placeholder="e.g. e6, or -">
+            <label for="fenInput" class="space-top">FEN position</label><textarea id="fenInput" rows="3" spellcheck="false" placeholder="Paste a FEN, or copy a detected position"></textarea>
+            <button id="loadFenButton" class="secondary small">Load FEN</button>
+          <button id="copyFen" class="secondary small">Copy FEN</button>
+            <p id="positionNote" class="hint">For a first midgame capture, check whose turn it is and set any castling or en passant rights.</p>
+          </details>
+      </aside>
+    </div>
+    <footer><div id="status" role="status" aria-live="polite"><i></i><span id="statusText"></span></div><span class="engine">Stockfish 19 · Local</span></footer>
+  </main>
+  <dialog id="selectionDialog" class="selection-dialog">
+    <div class="section-heading"><div><h2>Select your chessboard</h2><p>Drag around the complete board, from one outside corner to the opposite corner. The selection will snap to the grid.</p></div></div>
+    <div class="selection-stage"><canvas id="selectionCanvas"></canvas></div>
+    <div class="selection-footer"><span id="selectionInfo">Drag a square around the board · Esc to cancel</span><div><button id="cancelSelection" class="secondary small">Cancel</button><button id="confirmSelection" class="primary small" disabled>Use this board</button></div></div>
+  </dialog>
+  <dialog id="pieceDialog" class="piece-dialog"><h2 id="pieceHeading">Correct square</h2><div id="piecePalette" class="piece-palette"></div><button id="emptySquareButton" class="secondary">Empty square</button><button id="closePieceDialog" class="text-button">Cancel</button></dialog>
+</body>
+</html>
