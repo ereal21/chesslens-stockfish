@@ -34,7 +34,13 @@ async function setup() {
   await Promise.all(['w', 'b'].flatMap(c => [...'pnbrqk'].map(async p => {
     const file = path.join(root, 'assets', 'pieces', `${c}${p}.png`);
     try { await fs.access(file); } catch {
-      await download(`https://www.chess.com/chess-themes/pieces/neo/150/${c}${p}.png`, file);
+      const resource = `chess-themes/pieces/neo/150/${c}${p}.png`;
+      try {
+        await download(`https://images.chesscomfiles.com/${resource}`, file);
+      } catch (error) {
+        console.warn(error.message, 'Trying the main Chess.com host.');
+        await download(`https://www.chess.com/${resource}`, file);
+      }
     }
   })));
   const engineDir = path.join(root, 'engine');
