@@ -22,13 +22,28 @@ function validatePosition(fen) {
   const validation = validateFen(fen);
   if (!validation.ok) throw new Error(`Check the board: ${validation.error}`);
   const chess = new Chess(fen);
-  const kings = { w: null, b: null }, counts = { w: 0, b: 0, wp: 0, bp: 0 };
+  const kings = { w: null, b: null };
+  const inventory = () => ({ total: 0, p: 0, n: 0, r: 0, q: 0, b0: 0, b1: 0 });
+  const material = { w: inventory(), b: inventory() };
   for (const row of chess.board()) for (const p of row) if (p) {
-    counts[p.color]++;
-    if (p.type === 'p') counts[p.color + 'p']++;
+    const side = material[p.color];
+    side.total++;
     if (p.type === 'k') kings[p.color] = p.square;
+    else if (p.type === 'b') side['b' + ((p.square.charCodeAt(0) + Number(p.square[1])) % 2)]++;
+    else side[p.type]++;
   }
-  if (counts.w > 16 || counts.b > 16 || counts.wp > 8 || counts.bp > 8) throw new Error('Too many pieces detected. Correct the board preview.');
+  for (const color of ['w', 'b']) {
+    const side = material[color];
+    if (side.total > 16 || side.p > 8) throw new Error('Too many pieces detected. Correct the board preview.');
+    // Captures can hide earlier promotions, so only reject when a lower bound is impossible.
+    // Each original bishop stays on its own square color for its entire life.
+    const extra = (have, original) => Math.max(0, have - original);
+    const required = extra(side.q, 1) + extra(side.r, 2) + extra(side.n, 2) +
+      extra(side.b0, 1) + extra(side.b1, 1);
+    const promotionBudget = 8 - side.p;
+    if (required > promotionBudget) throw new Error((color === 'w' ? 'White' : 'Black') +
+      ' has pieces requiring more promotions than missing pawns. Check the board preview.');
+  }
   if (Math.abs(kings.w.charCodeAt(0) - kings.b.charCodeAt(0)) <= 1 && Math.abs(+kings.w[1] - +kings.b[1]) <= 1) {
     throw new Error('The kings cannot be next to each other. Check the board orientation and pieces.');
   }

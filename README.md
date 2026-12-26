@@ -1,8 +1,8 @@
 # ChessLens
 
-**Compare a move with its alternatives, then play through Stockfish’s reply.** ChessLens is a Windows desktop study tool. Start from a saved position (FEN) or select a board in a finished-game replay. Analysis happens on your PC. There are no accounts, API keys, or usage fees.
+**Compare a move with its alternatives, then play through Stockfish’s reply.** ChessLens is a Windows desktop study tool. Review a completed game (PGN), start from a saved position (FEN), or select a board in a finished-game replay. Analysis happens on your PC. There are no accounts, API keys, or usage fees.
 
-[Get v1.0.1](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.0.1) · [Installation](#installation) · [Guide](docs/GUIDE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
+**[Download for Windows x64 (ZIP)](https://github.com/ereal21/chesslens-stockfish/releases/download/v1.1.0/ChessLens-v1.1.0-Windows-source.zip)** | [Release notes](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.1.0) · [Installation](#installation) · [Guide](docs/GUIDE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 ## A first study session
 
@@ -12,6 +12,12 @@
 
 Try the [two-position castling exercise](docs/CASTLING-LAB.md): the pieces look identical, but only one position allows the king and rook to castle.
 
+## Review a completed game (PGN)
+
+Choose **Import PGN**, paste one game or choose a local UTF-8 file, then **Review game**. Use **Previous**, **Next**, or the move dropdown to step through the recorded game. Click **Analyze board** only where you want to compare alternatives. The engine's **Original board** returns to the selected game ply. **Close study** keeps its position as a standalone FEN.
+
+Try the [five-ply walkthrough](docs/PGN-STUDY.md) with the [synthetic example PGN](examples/quiet-rook.pgn). No screen capture is required. Only the main line is replayed; headers, annotations and variations are not displayed or saved. Supports standard chess, one game, up to 256 KiB and 1,024 half-moves.
+
 ## See it in action
 
 ![ChessLens showing a local practice position, numbered candidate arrows, and Stockfish evaluations](docs/media/ranked-moves.png)
@@ -20,25 +26,31 @@ Try the [two-position castling exercise](docs/CASTLING-LAB.md): the pieces look 
 
 ## Installation
 
-**Windows 10/11, x64 Intel or AMD, with [Node.js 24 LTS and npm](https://nodejs.org/en/download).** Minimum Node version: 22.12. Internet is required for the initial downloads; analysis then runs locally.
+**Windows 10/11, x64 Intel or AMD. No global Node.js installation or admin rights required.**
 
-**Recommended:** Download **ChessLens-v1.0.1-Windows-source.zip** from the [release](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.0.1), extract the whole ZIP, and double-click **Install ChessLens.cmd** inside the extracted folder. It installs the locked packages, sets up Stockfish, and opens **Chess Capture** (the app window’s name). Use **Start Chess Capture.cmd** next time. This is a source distribution with a Windows launcher, not a signed executable installer.
+1. [Download the Windows source ZIP](https://github.com/ereal21/chesslens-stockfish/releases/download/v1.1.0/ChessLens-v1.1.0-Windows-source.zip).
+2. In File Explorer, right-click the ZIP, choose **Extract All**, and open the extracted folder.
+3. Double-click **Start ChessLens.cmd**. The first run downloads and verifies a project-local Node runtime, installs locked dependencies, and sets up the engine. Keep the window open until the app starts. Later, use the same launcher from the same folder.
+
+The default is **study only**: no external piece artwork is downloaded. To add optional screen recognition for finished-game replays later, double-click **Enable Screen Capture.cmd** in the same folder (or use `-EnableCapture` with the launcher).
+
+Internet is required for the initial downloads; PGN review and analysis run locally afterward. Keep the extracted folder somewhere writable. The Node runtime is kept in `.chesslens-runtime/` beside the source; the launcher does not install it system-wide. This is a source distribution with a local setup launcher, not a signed Windows installer.
 
 **Maintainers:** `npm run package` copies local files, including optional third-party artwork, and is for personal use only; do not redistribute its output. For a fresh, artwork-free private candidate, see the [study-only packaging recipe](docs/PRIVATE-STUDY-PACKAGE.md). No public portable binary is provided.
 
-From PowerShell instead:
+For developers with Node.js 24 LTS and npm already installed (minimum Node 22.12), the manual workflow is:
 
 ```powershell
-git clone --branch v1.0.1 https://github.com/ereal21/chesslens-stockfish.git
+git clone --branch v1.1.0 https://github.com/ereal21/chesslens-stockfish.git
 cd chesslens-stockfish
 npm.cmd ci
 npm.cmd run setup
 npm.cmd start
 ```
 
-**Only want FEN analysis?** Use `npm.cmd run setup:study` instead of `npm.cmd run setup`. It skips third-party recognition images. Samples, piece editing, rankings, and continuations work with the original diagram pieces included here. Run the normal setup and restart if you want to add screen capture later.
+**Only want PGN and FEN study?** Use `npm.cmd run setup:study` instead of `npm.cmd run setup`. It skips third-party recognition images. Samples, piece editing, rankings, and continuations work with the original diagram pieces included here. Run the normal setup and restart if you want to add screen capture later.
 
-**Not sure whether setup finished?** From the extracted folder, run `npm.cmd run doctor`. It checks files locally without launching anything and tells you whether FEN study and screen capture are set up separately. See [repair steps and exit codes](docs/GUIDE.md#check-an-installation-offline).
+**Not sure whether setup finished?** Run `& '.\Start ChessLens.cmd' -NoLaunch` from PowerShell in the extracted folder to complete setup and print a readiness report without opening the app. Developers with Node installed can instead run `npm.cmd run doctor`. It checks files locally without launching anything and tells you whether FEN study and screen capture are set up separately. See [repair steps and exit codes](docs/GUIDE.md#check-an-installation-offline).
 
 ## Capturing a finished game
 

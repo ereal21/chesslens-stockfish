@@ -1,6 +1,6 @@
 {
   "name": "chess-capture",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "license": "GPL-3.0-only",
   "private": true,
   "description": "ChessLens reads a visible chessboard and compares candidate moves with Stockfish on Windows.",
@@ -12,7 +12,7 @@
     "doctor": "node scripts/doctor.js",
     "setup": "node scripts/setup.js",
     "setup:study": "node scripts/setup.js --study-only",
-    "test:study": "node scripts/study-line-ui-test.js && node scripts/study-capture-ui-test.js && node scripts/fen-only-ui-test.js",
+    "test:study": "node scripts/study-line-ui-test.js && node scripts/study-capture-ui-test.js && node scripts/fen-only-ui-test.js && node scripts/pgn-ui-test.js",
     "test": "node --test tests/*.test.js",
     "test:ui": "node scripts/smoke-test.js",
     "test:vision": "node scripts/recognition-ui-test.js",

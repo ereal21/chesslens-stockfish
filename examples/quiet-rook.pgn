@@ -1,0 +1,6 @@
+[Event "Quiet rook: a composed three-move study"]
+[SetUp "1"]
+[FEN "r3k3/3p2P1/8/4P3/6B1/8/8/4K2R w K - 0 1"]
+[Result "1-0"]
+
+1. O-O d5 2. exd6 Ra7 3. g8=Q# 1-0

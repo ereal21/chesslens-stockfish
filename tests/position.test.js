@@ -167,3 +167,31 @@ test('if a move was missed, hold a rook-first frame on the second ply without lo
   assert.equal(complete.fen, game.fen());
   assert.deepEqual(complete.moves, ['a4','O-O']);
 });
+
+
+test('missing pawns bound required promotions for both White and Black capture results', () => {
+  for (const rank of ['RQBQKBNR', 'RNBQKBNR']) {
+    const other = rank === 'RQBQKBNR' ? 'rnbqkbnr' : 'rqbqkbnr';
+    const fen = other + '/pppppppp/8/8/8/8/PPPPPPPP/' + rank + ' w KQkq - 0 1';
+    assert.throws(() => validatePosition(fen), /more promotions than missing pawns/);
+    assert.throws(() => resolvePosition({ squares:squaresOf(fen), turn:'w' }), /more promotions than missing pawns/);
+  }
+  const combined = 'k7/8/8/8/8/8/1PPPPPPP/NNNQKQ2 w - - 0 1';
+  assert.throws(() => validatePosition(combined), /more promotions than missing pawns/);
+});
+
+test('same-color bishops require promotions even if the other original bishop is gone', () => {
+  const eightPawns = 'k7/8/8/8/8/4B3/PPPPPPPP/2B1K3 w - - 0 1';
+  assert.throws(() => validatePosition(eightPawns), /more promotions than missing pawns/);
+  assert.doesNotThrow(() => validatePosition(eightPawns.replace('PPPPPPPP', '1PPPPPPP')));
+});
+
+test('legally promoted queens, rooks, bishops and knights remain valid', () => {
+  const start = '7k/P7/8/8/8/8/1PPPPPPP/RNBQKBNR w - - 0 1';
+  for (const promotion of ['q', 'r', 'b', 'n']) {
+    const game = validatePosition(start);
+    game.move({from:'a7',to:'a8',promotion});
+    assert.doesNotThrow(() => validatePosition(game.fen()));
+    assert.doesNotThrow(() => resolvePosition({squares:squaresOf(game.fen()),turn:'b'}));
+  }
+});

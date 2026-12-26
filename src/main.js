@@ -32,7 +32,7 @@ else {
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
     window.loadFile(path.join(__dirname, 'index.html'));
-    window.once('ready-to-show', () => { window.show(); warmup(root).catch(() => {}); });
+    window.once('ready-to-show', () => { if (!(process.env.CHESS_CAPTURE_TEST_DATA && process.env.CHESS_CAPTURE_TEST_HIDDEN === '1')) window.show(); warmup(root).catch(() => {}); });
   });
 }
 app.on('window-all-closed', () => app.quit());
@@ -161,6 +161,24 @@ handle('capture', async (displayId, region, live = false) => {
   }
 });
 
+// Parse bounded local text off the main thread; never read paths from renderer IPC.
+let parsingGame = false;
+handle('import-pgn', async text => {
+  const { MAX_PGN_BYTES } = require('./pgn');
+  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_PGN_BYTES) throw new Error('Choose a PGN of 256 KiB or less.');
+  if (parsingGame) throw new Error('Another PGN is being read. Try again in a moment.');
+  parsingGame = true;
+  try {
+    return await new Promise((resolve, reject) => {
+      const { Worker } = require('node:worker_threads');
+      const worker = new Worker(path.join(__dirname, 'pgn-worker.js'), { workerData:text });
+      const timer = setTimeout(() => { reject(new Error('PGN took too long to read. Try a shorter main line.')); worker.terminate().catch(()=>{}); }, 15000);
+      worker.once('message', msg => { clearTimeout(timer); if (msg.ok) resolve(msg.value); else reject(new Error(msg.error)); });
+      worker.once('error', () => { clearTimeout(timer); reject(new Error('PGN could not be read.')); });
+      worker.once('exit', () => { clearTimeout(timer); reject(new Error('PGN reader stopped before finishing.')); });
+    });
+  } finally { parsingGame = false; }
+});
 handle('position', payload => resolvePosition(payload));
 handle('load-fen', fen => {
   if (typeof fen !== 'string' || fen.length > 200) throw new Error('Paste a valid FEN position.');

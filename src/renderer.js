@@ -17,6 +17,17 @@ function saveSettings() {
   localStorage.setItem('chess-capture-settings', JSON.stringify({ settingsVersion: 2, player: state.player, region: state.region,
     orientation: $('orientation').value, display: $('displaySelect').value, thinkTime: $('thinkTime').value, count: $('moveCount').value }));
 }
+let study = null, gamePly = 0, fileRead = 0, importing = false;
+function updateStudyControls() {
+  $('pgnOpen').disabled = !!(state.live || state.busy || importing);
+  if (!study) return;
+  for (const id of ['captureButton','liveButton','selectBoardButton','testPositionButton','turnSelect','epSquare','loadFenButton','whiteButton','blackButton']) $(id).disabled = true;
+  $('fenInput').readOnly = true;
+  for (const box of document.querySelectorAll('.castling input, .square')) box.disabled = true;
+  $('pgnStart').disabled = $('pgnPrevious').disabled = gamePly === 0;
+  $('pgnNext').disabled = $('pgnEnd').disabled = gamePly === study.moves.length;
+  $('pgnJump').value = String(gamePly);
+}
 function setBusy(busy) {
   state.busy = busy;
   for (const element of document.querySelectorAll('header button, details button, details select, details input, details textarea, #clearButton, #moveCount, #selectBoardButton, #testPositionButton, .square')) {
@@ -29,6 +40,7 @@ function setBusy(busy) {
   $('analyzeButton').disabled = busy || state.live || !state.squares;
   $('analyzeButton').hidden = !state.squares || state.live;
   $('captureButton').textContent = busy ? 'Working…' : 'Capture';
+  updateStudyControls();
 }
 async function work(fn) {
   if (state.busy || state.live) return;
@@ -228,7 +240,7 @@ function renderBoard() {
     if (candidate?.to === square) cell.classList.add('move-to');
     cell.dataset.square = square;
     cell.setAttribute('aria-label', `${square}: ${piece || 'empty'}`);
-    cell.disabled = state.busy || state.live || !!step || !state.squares;
+    cell.disabled = state.busy || state.live || !!study || !!step || !state.squares;
     cell.tabIndex = state.squares ? 0 : -1;
     cell.addEventListener('click', () => openPieceEditor(square));
     if (piece) { const img = document.createElement('img'); img.src = `../assets/diagram/${piece}.svg`; img.alt = piece; cell.append(img); }
@@ -246,6 +258,7 @@ function renderBoard() {
   if (step) $('turnLabel').textContent = 'Line preview · ' + (step.color === 'w' ? 'Black' : 'White') + ' to move';
   $('boardStatus').textContent = step ? 'After ' + (step.color === 'w' ? 'White' : 'Black') + ' played ' + step.san : !state.squares ? 'Chess.com · Neo pieces' : state.uncertain.length
     ? state.uncertain.length + ' to review in orange' : state.captureReview ? 'Check the position before analyzing' : state.live ? '● Watching board' : 'Click a square to edit';
+  if (study && !step) $('boardStatus').textContent = 'Recorded game position';
   $('selectBoardButton').textContent = state.region ? 'Change area' : 'Select area';
   $('history').hidden = !state.moves.length;
   $('history').textContent = 'Recent  ' + state.moves.slice(-8).map((move, index, recent) => {
@@ -272,6 +285,7 @@ function updatePositionFields(fen) {
 }
 async function analyzeCurrent() {
   if (!state.squares) throw new Error('Capture a board or load a FEN first.');
+  if (study) return analyzeResolved({ fen:gamePosition(), note:'Exact position from the recorded game.' });
   invalidateResult();
   renderBoard();
   const castling = [...document.querySelectorAll('.castling input:checked')].map(x => x.value).join('') || '-';
@@ -292,7 +306,9 @@ async function analyzeResolved(resolved) {
   status('Analyzing ' + ($('turnSelect').value === 'w' ? 'White' : 'Black') + ' to move…', 'busy');
   $('moveTitle').textContent = 'Thinking…';
   $('moveDescription').textContent = '';
-  const result = await api.analyse({ fen: resolved.fen, milliseconds: Number($('thinkTime').value), count: Number($('moveCount').value) });
+  let result;
+  try { result = await api.analyse({ fen: resolved.fen, milliseconds: Number($('thinkTime').value), count: Number($('moveCount').value) }); }
+  catch (error) { if (token !== state.search) return; throw error; }
   if (token !== state.search || result.canceled) return;
   if (result.terminal) {
     $('moveTitle').textContent = result.title;
@@ -427,6 +443,7 @@ async function stopLive(message = 'Live stopped. The last position is available 
   status(failure ? 'Stopped. ' + (failure.reason.message || failure.reason) : message, error || failure ? 'error' : '');
 }
 async function startLive() {
+  if (study) return;
   if (state.live || state.busy) return;
   if (!state.region) {
     state.startAfterSelection = true;
@@ -616,6 +633,7 @@ function showCapture(show) {
 $('showCaptureButton').addEventListener('click', () => showCapture($('capturedBoard').hidden));
 
 async function capture(selectNew = false) {
+  if (study) return;
   await work(async () => {
     if (!state.templates) throw new Error('Piece references have not loaded. Run setup and restart the app.');
     invalidateResult(); renderBoard();
@@ -708,7 +726,7 @@ $('confirmSelection').addEventListener('click', () => {
 });
 
 function openPieceEditor(square) {
-  if (!state.squares || state.busy || state.live || state.ply) return;
+  if (!state.squares || state.busy || state.live || state.ply || study) return;
   editSquare = square; $('pieceHeading').textContent = `Piece on ${square}`; $('pieceDialog').showModal();
 }
 function setPiece(piece) {
@@ -756,6 +774,7 @@ for (const element of [$('turnSelect'), $('epSquare'), ...document.querySelector
   element.addEventListener('change', () => { state.stateEdited = true; invalidateResult(); renderBoard(); status('Position details changed. Click Analyze board to update the suggestion.'); });
 }
 $('clearButton').addEventListener('click', () => {
+  forgetGame();
   state.moves = []; state.squares = null; state.previousFen = null; state.lastFrame = null; state.source = null; state.uncertain = []; state.stateEdited = false;
   state.confirmed = null; state.castleBackup = null; state.captureReview = false; state.tileCache = [];
   $('turnSelect').value = state.player; $('fenInput').value = ''; $('epSquare').value = '-';
@@ -765,6 +784,7 @@ $('clearButton').addEventListener('click', () => {
   setBusy(false); invalidateResult(); renderBoard(); status('Position reset. Your selected board area is saved.');
 });
 async function loadAndAnalyze(fen, source = 'fen') {
+  if (study) return;
   const position = await api.loadFen(fen);
   state.moves = [];
   state.castleBackup = null; state.captureReview = false; state.squares = position.squares; state.previousFen = position.fen; state.source = source; state.uncertain = [];
@@ -773,6 +793,94 @@ async function loadAndAnalyze(fen, source = 'fen') {
 }
 $('loadFenButton').addEventListener('click', () => work(() => loadAndAnalyze($('fenInput').value)));
 $('testPositionButton').addEventListener('click', () => work(() => loadAndAnalyze('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'sample')));
+
+function gamePosition() { return gamePly ? study.moves[gamePly-1].fen : study.startFen; }
+function formatGameMove(move) { return move.moveNumber + (move.color === 'w' ? '. ' : '... ') + move.san; }
+function forgetGame() {
+  study = null; gamePly = 0;
+  $('pgnStudy').hidden = true; $('pgnJump').replaceChildren(); $('pgnStatus').textContent = '';
+  $('fenInput').readOnly = false;
+}
+function showGamePly(index) {
+  if (!study || !Number.isInteger(index) || index < 0 || index > study.moves.length) return;
+  gamePly = index;
+  // A new game position always supersedes any pending or previewed engine line.
+  if (state.busy) api.cancel().catch(()=>{});
+  invalidateResult();
+  const fen = gamePosition(), move = index ? study.moves[index-1] : null;
+  state.source = 'pgn'; state.previousFen = fen; state.squares = squaresForPreview(fen);
+  state.uncertain = []; state.moves = []; state.captureReview = false; state.castleBackup = null;
+  state.lastFrame = null; state.tileCache = []; state.confirmed = null;
+  updatePositionFields(fen); showCapture(false); $('showCaptureButton').hidden = true;
+  $('positionNote').textContent = 'Exact position from the recorded game.';
+  $('pgnStatus').textContent = (move ? 'After ' + formatGameMove(move) : 'Starting position') + ' | Ply ' + index + ' of ' + study.moves.length + ' | Result: ' + study.result;
+  $('moveTitle').textContent = 'Ready to analyze';
+  $('moveDescription').textContent = 'Analyze this recorded position to compare alternatives.';
+  renderBoard(); setBusy(state.busy); status('Game review. Navigate the played moves or analyze this position.');
+}
+function openGame(parsed) {
+  study = parsed;
+  const options = document.createDocumentFragment();
+  for (let i=0;i<=parsed.moves.length;i++) {
+    const opt = document.createElement('option'); opt.value = i;
+    opt.textContent = i ? formatGameMove(parsed.moves[i-1]) : 'Starting position';
+    options.append(opt);
+  }
+  $('pgnJump').replaceChildren(options); $('pgnStudy').hidden = false;
+  showGamePly(0); $('pgnJump').focus();
+}
+$('pgnOpen').addEventListener('click', () => {
+  if (state.live || state.busy || importing) return;
+  $('pgnError').textContent = ''; $('pgnDialog').showModal(); $('pgnInput').focus();
+});
+function resetPgnDialog() {
+  fileRead++; $('pgnInput').value = ''; $('pgnFile').value = ''; $('pgnError').textContent = '';
+  $('pgnImport').disabled = false; $('pgnFile').disabled = false; $('pgnInput').disabled = false;
+}
+$('pgnDialog').addEventListener('close', resetPgnDialog);
+$('pgnCancel').addEventListener('click', () => $('pgnDialog').close());
+$('pgnFile').addEventListener('change', async () => {
+  const file = $('pgnFile').files[0], read = ++fileRead;
+  if (!file) return;
+  $('pgnImport').disabled = true; $('pgnError').textContent = '';
+  try {
+    if (file.size > 256*1024) throw Error();
+    const text = new TextDecoder('utf-8', { fatal:true }).decode(await file.arrayBuffer());
+    if (fileRead === read && $('pgnDialog').open) $('pgnInput').value = text;
+  } catch {
+    if (fileRead === read) { $('pgnInput').value = ''; $('pgnError').textContent = 'Choose a UTF-8 PGN file of 256 KiB or less.'; }
+  } finally { if (fileRead === read) $('pgnImport').disabled = false; }
+});
+$('pgnImport').addEventListener('click', async () => {
+  if (importing || state.busy || state.live) return;
+  importing = true; const read = ++fileRead;
+  $('pgnImport').disabled = $('pgnInput').disabled = $('pgnFile').disabled = true;
+  $('pgnError').textContent = '';
+  try {
+    const text = $('pgnInput').value;
+    if (text.length > 262144 || new TextEncoder().encode(text).length > 262144) throw new Error('Choose a PGN of 256 KiB or less.');
+    const parsed = await api.importPgn(text);
+    if (read !== fileRead || !$('pgnDialog').open) return;
+    $('pgnDialog').close(); openGame(parsed);
+  } catch (error) {
+    if (read === fileRead && $('pgnDialog').open) $('pgnError').textContent = error.message;
+  } finally {
+    importing = false; updateStudyControls();
+    $('pgnImport').disabled = $('pgnInput').disabled = $('pgnFile').disabled = false;
+  }
+});
+$('pgnStart').onclick = () => showGamePly(0);
+$('pgnPrevious').onclick = () => showGamePly(gamePly-1);
+$('pgnNext').onclick = () => showGamePly(gamePly+1);
+$('pgnEnd').onclick = () => study && showGamePly(study.moves.length);
+$('pgnJump').onchange = () => showGamePly(Number($('pgnJump').value));
+$('pgnClose').onclick = () => {
+  if (!study) return;
+  showGamePly(gamePly); forgetGame(); state.source = 'fen';
+  invalidateResult(); renderBoard(); setBusy(state.busy);
+  $('positionNote').textContent = 'Position kept from closed game.';
+  status('Game closed. The selected position is available for individual study.'); $('pgnOpen').focus();
+};
 
 async function init() {
   setBusy(true);

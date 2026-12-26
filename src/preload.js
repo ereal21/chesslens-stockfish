@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('chessCapture', {
   pin: enabled => call('pin', enabled),
   cancel: () => call('cancel'),
   position: payload => call('position', payload),
+  importPgn: text => call('import-pgn', text),
   loadFen: fen => call('load-fen', fen),
   analyse: payload => call('analyse', payload)
 });

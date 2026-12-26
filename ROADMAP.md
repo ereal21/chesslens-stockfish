@@ -15,6 +15,10 @@ These are proposed development priorities, not shipped features or promised date
 
 The offline installation doctor now distinguishes FEN-only and capture readiness. Setup repairs damaged references and Stockfish rather than accepting empty existing files. Clean-install CI checks the study-only path separately before enabling capture. Richer in-app recovery guidance remains open.
 
+### Shipped toward March: v1.1.0
+
+Single-game mainline PGN review is available for standard chess, including custom starting positions. See the [walkthrough](docs/PGN-STUDY.md). Multi-game collections and study variations remain out of scope.
+
 ## Where to start helping
 
 - Send the smallest **FEN**, move sequence, or synthetic board that reproduces a tracking problem. Avoid real usernames and whole-screen screenshots.

@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.1.0 | 2026-12-27
+
+- On Windows x64, double-click **Start ChessLens.cmd** in the extracted ZIP to set up and launch using a project-local, checksum-pinned Node.js runtime. No separate Node/npm installation required.
+- The default install is study-only. Screen recognition is an explicit opt-in with `-EnableCapture`.
+- Reject impossible piece counts in captured boards and custom FENs (for example, two queens with all eight pawns). Legitimately promoted pieces still work.
+- Import one finished standard game from a pasted PGN or a local UTF-8 file and browse its main line without screen capture.
+- Navigate with Start, Previous, Next, End or the move list. Stockfish analysis and hypothetical variations stay separate from the recorded game; closing the study retains the selected position.
+- Bounded parsing accepts annotated games and custom starting positions, preserves legal move history, and reports malformed input without echoing private game text. Added a synthetic castling, en passant and promotion [walkthrough](docs/PGN-STUDY.md).
+
 ## v1.0.1 | 2026-12-26
 
 - Fix a false-success installation state after interrupted downloads: empty or truncated executables and unreadable recognition images are no longer treated as installed just because their filenames exist.

@@ -2,6 +2,10 @@
 
 [Back to installation](../README.md#installation)
 
+## First launch
+
+Extract the Windows source ZIP and double-click **Start ChessLens.cmd**. It sets up PGN/FEN study with a project-local Node runtime; no system Node installation is needed. Next, try the [five-ply PGN walkthrough](PGN-STUDY.md). For optional recognition of a finished-game replay, close ChessLens and double-click **Enable Screen Capture.cmd** in the same folder.
+
 ## Stockfish setup
 
 **The installer downloads Stockfish automatically.** The [setup script](../scripts/setup.js) fetches the [official Stockfish 19 Windows x64 universal build](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19), checks the archive’s SHA-256 digest, extracts it under `engine/stockfish/`, and writes `engine/manifest.json`. The app uses that manifest to start the engine over UCI. Nothing needs to be added to your system PATH for Stockfish.
@@ -32,7 +36,9 @@ npm.cmd start
 
 ## Check an installation offline
 
-From the source folder run `npm.cmd run doctor` (or `node scripts/doctor.js`). It checks the supported host, the Chess library entry file, Windows executable headers and section extents, the engine manifest, and each decoded Neo PNG. It does not write files, download anything or run binaries. It is not a full integrity scan or a runtime test. Open **Try a sample position** to verify actual engine analysis.
+If you used the one-click launcher and don't have Node on your PATH, rerun **Start ChessLens.cmd**. For a forced repair, close the app and run `& '.\Start ChessLens.cmd' -Repair` in PowerShell from the extracted folder.
+
+Developers: from the source folder run `npm.cmd run doctor` (or `node scripts/doctor.js`). It checks the supported host, the Chess library entry file, Windows executable headers and section extents, the engine manifest, and each decoded Neo PNG. It does not write files, download anything or run binaries. It is not a full integrity scan or a runtime test. Open **Try a sample position** to verify actual engine analysis.
 
 - Exit **0** means the core study files pass; missing capture images are normal after a study-only install. Use `npm.cmd run doctor -- --require-capture` to require all 12 images as well. A failed required check returns **1**; invalid CLI usage returns **2**.
 - If Electron or the chess library is incomplete: close ChessLens, run `npm.cmd ci`, then `npm.cmd run setup`.
@@ -69,7 +75,7 @@ Normal use keeps captures in memory. The app stores your settings and board rect
 
 | Problem | What to try |
 | --- | --- |
-| Windows cannot find Node or npm | Reopen the terminal after installation. Check `node --version` and `npm.cmd --version`. |
+| Windows cannot find Node or npm | Use **Start ChessLens.cmd**; it does not depend on either command being on PATH. For manual developer setup, reopen the terminal after installing Node. |
 | Setup stopped during a download | Check connectivity to GitHub, npm and Chess.com. Rerun `npm.cmd run setup`. For an interrupted npm install, run `npm.cmd ci` first. |
 | Stockfish is missing | Rerun setup. If automatic download fails, use the manual instructions above. Test with **Try a sample position**. |
 | Wrong pieces or orange squares | Stop live, use **Show capture**, clear overlays, and check the Neo theme. Click a square to correct it, then **Analyze board**. |

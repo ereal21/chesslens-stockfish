@@ -20,10 +20,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npm run setup:study
+      - name: First-time Windows source setup (same launcher as the download)
+        shell: pwsh
+        run: |
+          & '.\Start ChessLens.cmd' -NoLaunch -StudyOnly
       - run: npm run doctor
       - run: node scripts/fen-only-ui-test.js
+      - run: node scripts/pgn-ui-test.js
       - run: npm run setup
       - run: npm run doctor -- --require-capture
       - run: npm test

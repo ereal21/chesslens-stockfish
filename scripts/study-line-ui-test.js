@@ -81,10 +81,10 @@ async function run() {
     await loadFen(game.fen());
     assert.deepEqual(await palette(), initialColors, 'opponent and player share the same rank-to-color meaning');
     assert.deepEqual(await placement(), boardPieces(game));
-    await page.screenshot({path: path.join(output,'study-ranks.png')});
+    if (env.CHESS_CAPTURE_TEST_HIDDEN !== '1') await page.screenshot({path: path.join(output,'study-ranks.png')});
     await page.locator('#pvNext').click();
     await page.locator('#pvNext').click();
-    await page.screenshot({path:path.join(output,'study-continuation.png')});
+    if (env.CHESS_CAPTURE_TEST_HIDDEN !== '1') await page.screenshot({path:path.join(output,'study-continuation.png')});
     assert.deepEqual(errors,[]);
     console.log('PASS real Stockfish, five distinct rank colors on both turns; eight selectable moves; rank seven arrow; forward, back, jump, root, and branch switching without editing the source position.');
   } finally { await app.close(); }

@@ -1,3 +1,4 @@
+.chesslens-runtime/
 node_modules/
 .tools/
 engine/
