@@ -39,10 +39,19 @@
           <div class="hero"><h2 id="moveTitle"></h2><span id="evaluation"></span></div>
           <p id="moveDescription"></p>
           <div id="rankings" hidden>
+            <div class="rank-key" aria-label="Board arrow key">
+              <strong>Board arrows</strong><span data-rank="1">1 Best</span><span data-rank="2">2</span><span data-rank="3">3</span><span data-rank="4">4</span><span data-rank="5">5</span>
+              <small>Ranked by Stockfish · dashed = opponent</small>
+            </div>
             <div class="columns"><span>Rank</span><span>Move</span><span>Squares</span><span>Score</span><span>Vs best</span></div>
             <div id="candidateMoves" aria-label="Ranked moves"></div>
             <p class="caption" id="scoreNote"></p>
-            <div class="line-block"><div class="row"><label>Continuation</label><span id="depth"></span></div><p id="continuation"></p></div>
+            <section class="line-block" aria-label="Projected moves"><div class="row"><h3>Explore this line</h3><span id="depth"></span></div>
+              <p id="continuation"></p>
+              <div id="pvPanel" hidden><div id="pvSteps" role="group" aria-label="Engine continuation"></div>
+                <div class="pv-controls"><button id="pvPrevious" aria-label="Previous position">Back</button><button id="pvNext" aria-label="Next position">Next</button><button id="pvRoot">Original board</button></div>
+                <div id="pvStatus" role="status" aria-live="polite"></div>
+              </div></section>
           </div>
           <button id="analyzeButton" class="secondary" disabled>Analyze board</button>
         </section>

@@ -26,4 +26,19 @@ test('real Stockfish changes the number of distinct legal options between search
     }
   }
 });
+test('six practice variations include the opponent reply and next move, and replay legally', async () => {
+  const root = path.resolve(__dirname, '..'), game = new Chess();
+  for (const move of ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6']) game.move(move);
+  const position = game.fen(), result = await analyse(root, position, 750, 6);
+  assert.equal(result.candidates.length, 6);
+  for (const candidate of result.candidates) {
+    const replay = new Chess(position);
+    assert.equal(candidate.pv[0], candidate.bestmove);
+    assert.ok(candidate.pv.length >= 3, 'expected a move, reply and follow-up for ' + candidate.bestmove);
+    for (const uci of candidate.pv) {
+      assert.ok(replay.move({ from: uci.slice(0,2), to: uci.slice(2,4), promotion: uci[4] }));
+    }
+  }
+  assert.equal(game.fen(), position);
+});
 test.after(shutdown);

@@ -51,21 +51,60 @@ function validatePosition(fen) {
   return chess;
 }
 
+const squareAt = i => 'abcdefgh'[i % 8] + (8 - Math.floor(i / 8));
+const cells = placement => placement.replace(/\//g, '').replace(/[1-8]/g, n => '.'.repeat(Number(n)));
+function changes(before, after) {
+  const changed = [];
+  for (let i = 0; i < 64; i++) if (before[i] !== after[i]) changed.push(i);
+  return changed;
+}
+// Each side moves at most once in this search. The mover's source must change:
+// even if the opponent lands there next, its piece is a different color.
+function legalFromChanged(board, before, changed) {
+  const own = board.turn() === 'w' ? /[A-Z]/ : /[a-z]/;
+  const moves = [];
+  for (const i of changed) if (own.test(before[i])) {
+    moves.push(...board.moves({ square: squareAt(i), verbose: true }));
+  }
+  return moves;
+}
+function castleSide(board, rookMove) {
+  if (rookMove.piece !== 'r' || rookMove.captured) return false;
+  const home = board.turn() === 'w' ? '1' : '8';
+  const flag = rookMove.from === 'h' + home && rookMove.to === 'f' + home ? 'k'
+    : rookMove.from === 'a' + home && rookMove.to === 'd' + home ? 'q' : null;
+  return !!flag && board.moves({ square: 'e' + home, verbose: true }).some(m => m.flags.includes(flag));
+}
 function trackPosition(previousFen, placement, turn) {
   let board;
   try { board = new Chess(previousFen); } catch { return null; }
-  const same = fen => fen.split(' ')[0] === placement && (!turn || fen.split(' ')[1] === turn);
-  if (same(previousFen)) return { fen: previousFen, moves: [] };
-  const firstMoves = board.moves({ verbose: true });
-  for (const first of firstMoves) {
-    if (same(first.after)) return { fen: first.after, moves: [first.san] };
-  }
-  if (!turn || turn === board.turn()) for (const first of firstMoves) {
-    for (const second of new Chess(first.after).moves({ verbose: true })) {
-      if (same(second.after)) return { fen: second.after, moves: [first.san, second.san] };
+  const before = cells(previousFen.split(' ')[0]), target = cells(placement);
+  const changed = changes(before, target);
+  if (!changed.length) return !turn || turn === board.turn() ? { fen: previousFen, moves: [] } : null;
+  if (changed.length > 8) return null;
+  const firstMoves = legalFromChanged(board, before, changed);
+  if (!turn || turn !== board.turn()) for (const first of firstMoves) {
+    if (first.after.split(' ')[0] === placement) {
+      const match = { fen: first.after, moves: [first.san] };
+      // A rook can land first in a board animation. The caller may briefly
+      // retain the old FEN to distinguish O-O/O-O-O from a real rook move.
+      if (castleSide(board, first)) { match.castleIntermediate = true; match.castleBaseFen = previousFen; }
+      return match;
     }
   }
-  return null;
+  let match = null;
+  if (!turn || turn === board.turn()) for (const first of firstMoves) {
+    const afterFirst = cells(first.after.split(' ')[0]), remaining = changes(afterFirst, target);
+    if (remaining.length < 2 || remaining.length > 4) continue;
+    const next = new Chess(first.after);
+    for (const second of legalFromChanged(next, afterFirst, remaining)) {
+      if (second.after.split(' ')[0] !== placement) continue;
+      if (match) return { unmatched: true, ambiguous: true, note: 'More than one legal move sequence fits this board. The previous position was kept.' };
+      match = { fen: second.after, moves: [first.san, second.san] };
+      if (castleSide(next, second)) { match.castleIntermediate = true; match.castleBaseFen = first.after; }
+    }
+  }
+  return match;
 }
 
 function findContinuation(previousFen, placement, turn) {
@@ -75,25 +114,53 @@ function findContinuation(previousFen, placement, turn) {
 function resolvePosition({ squares, turn = 'w', previousFen, castling = '-', ep = '-', overrideState = false, tracking = false }) {
   if (!['w', 'b'].includes(turn)) throw new Error('Choose White or Black to move.');
   const placement = placementFromSquares(squares);
-  if (tracking && previousFen && !overrideState) {
+  if (previousFen && !overrideState) {
+    // When tracking a known board, the last displayed turn may be stale.
+    // Infer it only from a legal transition, even for a manual recapture.
     const tracked = trackPosition(previousFen, placement);
-    if (tracked) return { ...tracked, note: 'Tracking both sides from the previous position.' };
-    if (placement !== START_PLACEMENT) return { unmatched: true };
+    if (tracked?.fen) return { ...tracked, note: 'Position tracked; castling and en passant preserved.' };
+    if (tracked?.ambiguous) {
+      if (tracking) return tracked;
+      throw new Error(tracked.note);
+    }
+    if (looksLikeCastle(previousFen, placement)) {
+      const note = 'The previous position does not permit that castle. Check the original castling rights and whether the king was in, crossed, or entered check.';
+      if (tracking) return { unmatched: true, note };
+      throw new Error(note);
+    }
+    if (tracking) return { unmatched: true, note: 'No legal move sequence matched. Retaining the last confirmed board. For a new game, reset the board, then capture its starting position.' };
   }
   let fen, note;
   if (!overrideState && placement === START_PLACEMENT) {
     fen = new Chess().fen();
-    note = 'Starting position · White moves first.';
-  } else if (!overrideState && previousFen && (fen = findContinuation(previousFen, placement, turn))) {
-    note = 'Position tracked · castling and en passant preserved.';
+    note = 'Starting position: White moves first.';
   } else {
+    // A picture cannot establish rights or the en passant square. Only trust
+    // those controls when the user explicitly supplied the position details.
+    if (!overrideState) { castling = '-'; ep = '-'; }
     if (!/^(?:-|K?Q?k?q?)$/.test(castling) || !castling) throw new Error('Invalid castling rights.');
     if (!/^(?:-|[a-h][36])$/.test(ep)) throw new Error('En passant must be a square such as e3 or e6, or a dash.');
     fen = `${placement} ${turn} ${castling} ${ep} 0 1`;
-    note = overrideState ? 'Using the position details you supplied.' : 'New position · castling and en passant are unknown. Set them in Position details if available.';
+    note = overrideState ? 'Using the position details you supplied.' : 'New position: castling and en passant are unknown. Set them in Position details if available.';
   }
   validatePosition(fen);
   return { fen, note };
+}
+// A four-square castle silhouette is not evidence that the side still has
+// castling rights. The legal chess.js matcher above must certify the move.
+function looksLikeCastle(previousFen, placement) {
+  const [previous, side] = previousFen.split(' ');
+  const before = cells(previous), target = cells(placement), offset = side === 'w' ? 56 : 0;
+  const king = side === 'w' ? 'K' : 'k', rook = side === 'w' ? 'R' : 'r';
+  for (const [rookFile, kingTo, rookTo] of [[7,6,5],[0,2,3]]) {
+    if (before[offset + 4] !== king || before[offset + rookFile] !== rook ||
+        before[offset + kingTo] !== '.' || before[offset + rookTo] !== '.') continue;
+    const after = before.split('');
+    after[offset + 4] = after[offset + rookFile] = '.';
+    after[offset + kingTo] = king; after[offset + rookTo] = rook;
+    if (after.join('') === target) return true;
+  }
+  return false;
 }
 
 function describeAnalysis(fen, engineResult) {
@@ -101,32 +168,40 @@ function describeAnalysis(fen, engineResult) {
   if (!engineResult.bestmove || ['(none)', '0000'].includes(engineResult.bestmove)) {
     return { terminal: true, title: board.isCheckmate() ? 'Checkmate' : board.isStalemate() ? 'Stalemate' : 'No legal move', fen };
   }
-  const uci = engineResult.bestmove;
-  const move = board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
-  if (!move) throw new Error('The engine returned an illegal move.');
   const names = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
-  const candidates = [];
-  const seen = new Set();
-  for (const candidate of [{ ...engineResult, bestmove: uci }, ...(engineResult.candidates || [])]) {
-    if (!candidate.bestmove || seen.has(candidate.bestmove)) continue;
+  const play = (b, uci) => {
+    if (typeof uci !== 'string' || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) throw new Error('Invalid engine move.');
+    const move = b.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    if (move.lan !== uci) throw new Error('Invalid promotion in engine move.');
+    return move;
+  };
+  const step = m => ({ san: m.san, from: m.from, to: m.to, color: m.color, fen: m.after });
+  const comparable = c => c.score?.type === 'cp' && Number.isFinite(c.score.value) &&
+    !c.score.bound && !c.score.lowerbound && !c.score.upperbound && Number.isInteger(c.depth) && c.depth > 0;
+  const candidates = [], seen = new Set();
+  for (const candidate of [engineResult, ...(engineResult.candidates || [])]) {
+    const u = candidate.bestmove;
+    if (!u || seen.has(u)) continue;
     try {
-      const b = new Chess(fen), u = candidate.bestmove;
-      const m = b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
-      seen.add(u);
-      const rank = candidates.length + 1;
-      const line = [m.san];
-      for (const step of (candidate.pv || []).slice(1, 8)) {
-        try { line.push(b.move({ from: step.slice(0, 2), to: step.slice(2, 4), promotion: step[4] }).san); }
-        catch { break; }
+      const b = new Chess(fen), m = play(b, u), steps = [step(m)];
+      if (Array.isArray(candidate.pv) && candidate.pv[0] === u) {
+        for (const token of candidate.pv.slice(1, 16)) {
+          try { steps.push(step(play(b, token))); } catch { break; }
+        }
       }
-      const delta = candidate.score?.type === 'cp' && engineResult.score?.type === 'cp' &&
-        candidate.depth === engineResult.depth ? candidate.score.value - engineResult.score.value : null;
-      candidates.push({ rank, san: m.san, from: m.from, to: m.to, score: candidate.score, depth: candidate.depth,
-        delta, line: line.join('  '), description: `${names[m.piece]} ${m.from} → ${m.to}${m.promotion ? ' · promote to ' + names[m.promotion].toLowerCase() : ''}` });
-    } catch { /* Do not display illegal alternatives. */ }
+      seen.add(u);
+      const delta = comparable(candidate) && comparable(engineResult) && candidate.depth === engineResult.depth ?
+        candidate.score.value - engineResult.score.value : null;
+      const description = names[m.piece] + ' ' + m.from + ' to ' + m.to +
+        (m.promotion ? '; promote to ' + names[m.promotion].toLowerCase() : '');
+      candidates.push({ rank: candidates.length + 1, san: m.san, from: m.from, to: m.to, color: m.color,
+        score: candidate.score, depth: candidate.depth, delta, steps, line: steps.map(s => s.san).join('  '), description });
+    } catch (error) {
+      if (candidate === engineResult) throw new Error('The engine returned an illegal move.');
+    }
   }
-  return { ...engineResult, candidates, san: move.san, from: move.from, to: move.to, color: move.color,
-    description: `${names[move.piece]} ${move.from} → ${move.to}${move.promotion ? ` · promote to ${names[move.promotion].toLowerCase()}` : ''}`,
-    line: candidates[0]?.line || move.san, fen };
+  const first = candidates[0];
+  return { ...engineResult, candidates, san: first.san, from: first.from, to: first.to,
+    color: first.color, description: first.description, line: first.line, fen };
 }
 module.exports = { placementFromSquares, resolvePosition, validatePosition, describeAnalysis, findContinuation };

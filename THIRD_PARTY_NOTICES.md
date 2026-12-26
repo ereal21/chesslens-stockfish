@@ -1,9 +1,15 @@
-# Third-party notices
+# Third-party notices and distribution boundaries
 
-- **Stockfish 19**, the Stockfish developers: GPL version 3. The official release archive's license, source, build scripts, and documentation are preserved under `engine/stockfish/`. Corresponding upstream release: https://github.com/official-stockfish/Stockfish/tree/sf_19. Stockfish runs as a separate process using the UCI protocol.
-- **Electron**, the Electron contributors: MIT. The portable distribution includes Electron's `LICENSE` and `LICENSES.chromium.html` alongside the executable.
-- **chess.js 1.4.0**, Jeff Hlywa and contributors: BSD-2-Clause. Its license is included in `node_modules/chess.js/LICENSE` in the application.
-- **Chess.com Neo piece artwork** is downloaded from Chess.com’s image CDN (`images.chesscomfiles.com`) or `www.chess.com` during setup for local recognition and preview. Artwork remains the property of its respective rights holders. No ownership or redistribution license is claimed. The files are excluded from version control. Obtain any necessary permissions before redistributing these assets.
-- Development-only dependencies: **pngjs** (MIT) and **Playwright** (Apache-2.0). Their licenses are included with their npm packages; they are not included in the portable app.
+The ChessLens source package contains this project’s code, original vector pieces, documentation, and captures of its own UI, licensed under [GPL-3.0-only](LICENSE). It does not contain downloaded engine binaries, Electron, npm dependency directories, or Chess.com piece PNGs.
 
-This independent application is not affiliated with or endorsed by Chess.com.
+| Component | Role and terms |
+| --- | --- |
+| [Stockfish 19](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19) | Separate UCI engine, GPL version 3. Setup downloads the official Windows universal archive and checks its SHA-256. Exact [upstream source](https://github.com/official-stockfish/Stockfish/tree/sf_19), [license](https://github.com/official-stockfish/Stockfish/blob/sf_19/Copying.txt), build scripts, contributors and neural-network notices remain upstream and in the extracted archive. This is not a ChessLens fork of the engine. |
+| [Electron](https://github.com/electron/electron) | MIT-licensed desktop runtime with Chromium and other third-party components under their own terms. The local package includes Electron’s LICENSE and LICENSES.chromium.html. |
+| [chess.js 1.4.0](https://github.com/jhlywa/chess.js) | Rules and move validation; BSD-2-Clause, Jeff Hlywa and contributors. See the npm package LICENSE. |
+| [pngjs](https://github.com/pngjs/pngjs) / [Playwright](https://github.com/microsoft/playwright) | Development and test dependencies: MIT / Apache-2.0. See the individual packages for their licenses and notices. |
+| Chess.com **Neo** pieces | Third-party artwork downloaded to the user’s computer only for optional screen recognition. No redistribution rights are asserted. These images do not appear in the published screenshots, source archive or demo. `npm run setup:study` does not download them. |
+
+Dependency versions and registry integrity checks are recorded in [package-lock.json](package-lock.json). “Private” in npm metadata prevents accidental npm publication; it does not change the license of this public source repository.
+
+**Local packaging is not a grant to redistribute downloaded material.** The `npm run package` command can copy locally installed third-party assets. Do not upload that folder as-is. Any separate binary redistributor must check artwork rights, preserve required notices, and satisfy the GPL’s corresponding-source requirements for GPL components it conveys, including the exact engine build. The official v1.0.0 release instead ships source and fetches dependencies at installation.

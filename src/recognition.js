@@ -14,23 +14,29 @@
     const otherLimit = axis === 'x' ? image.height : image.width;
     const start = Math.max(1, Math.floor(origin - length * 0.09));
     const end = Math.min(limit - 1, Math.ceil(origin + length * 1.09));
-    const values = new Float32Array(limit);
-    for (let position = start; position <= end; position++) {
-      const differences = [];
-      for (let j = 0; j < 112; j++) {
-        const other = Math.max(0, Math.min(otherLimit - 1, Math.floor(otherOrigin + otherLength * (0.035 + 0.93 * (j + 0.37) / 112))));
-        const a = axis === 'x' ? (other * image.width + position - 1) * 4 : ((position - 1) * image.width + other) * 4;
-        const b = axis === 'x' ? a + 4 : a + image.width * 4;
-        let difference = 0;
-        for (let c = 0; c < 3; c++) difference += Math.abs(image.data[a + c] - image.data[b + c]);
-        differences.push(difference / 3);
-      }
-      differences.sort((a, b) => a - b);
-      // A grid line crosses nearly the entire board; a piece edge does not.
-      values[position] = differences[61];
+    const candidates = [], offsets = new Int32Array(112), differences = new Uint16Array(112);
+    const step = axis === 'x' ? 4 : image.width * 4;
+    for (let j = 0; j < offsets.length; j++) {
+      const other = Math.max(0, Math.min(otherLimit - 1, Math.floor(otherOrigin + otherLength * (0.035 + 0.93 * (j + 0.37) / offsets.length))));
+      offsets[j] = other * (axis === 'x' ? image.width * 4 : 4);
     }
-    const candidates = [];
-    for (let p = start; p <= end; p++) if (values[p] >= 12) candidates.push({ position: p, value: values[p] });
+    const data = image.data;
+    for (let position = start; position <= end; position++) {
+      let strong = 0;
+      const base = (position - 1) * step;
+      for (let j = 0; j < offsets.length; j++) {
+        const a = base + offsets[j], b = a + step;
+        const d = Math.abs(data[a] - data[b]) + Math.abs(data[a + 1] - data[b + 1]) + Math.abs(data[a + 2] - data[b + 2]);
+        differences[j] = d;
+        if (d >= 36) strong++;
+      }
+      // A grid line crosses the board; individual piece edges normally don't.
+      // The 62nd ordered sample cannot reach 36 unless at least 51 do.
+      if (strong >= 51) {
+        differences.sort();
+        candidates.push({ position, value: differences[61] / 3 });
+      }
+    }
     candidates.sort((a, b) => b.value - a.value);
     const peaks = [];
     for (const candidate of candidates) {
@@ -81,25 +87,25 @@
     return { x: x.start, y: y.start, width: x.size, height: y.size, aligned: true };
   }
 
-  function sample(image, x, y, channel) {
-    x = Math.max(0, Math.min(image.width - 1, x));
-    y = Math.max(0, Math.min(image.height - 1, y));
-    const x0 = Math.floor(x), y0 = Math.floor(y);
-    const x1 = Math.min(x0 + 1, image.width - 1), y1 = Math.min(y0 + 1, image.height - 1);
-    const tx = x - x0, ty = y - y0;
-    const at = (xx, yy) => image.data[(yy * image.width + xx) * 4 + channel];
-    return (at(x0, y0) * (1 - tx) + at(x1, y0) * tx) * (1 - ty)
-      + (at(x0, y1) * (1 - tx) + at(x1, y1) * tx) * ty;
-  }
-
   function resizeRegion(image, rect, size = SIZE) {
-    const out = { width: size, height: size, data: new Uint8ClampedArray(size * size * 4) };
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      for (let c = 0; c < 4; c++) out.data[(y * size + x) * 4 + c] = sample(image,
-        rect.x + (x + 0.5) * rect.width / size - 0.5,
-        rect.y + (y + 0.5) * rect.height / size - 0.5, c);
+    const data = new Uint8ClampedArray(size * size * 4), src = image.data;
+    const left = new Int32Array(size), right = new Int32Array(size), fx = new Float64Array(size);
+    for (let x = 0; x < size; x++) {
+      const sx = Math.max(0, Math.min(image.width - 1, rect.x + (x + 0.5) * rect.width / size - 0.5));
+      const x0 = Math.floor(sx);
+      left[x] = x0 * 4; right[x] = Math.min(image.width - 1, x0 + 1) * 4; fx[x] = sx - x0;
     }
-    return out;
+    for (let y = 0; y < size; y++) {
+      const sy = Math.max(0, Math.min(image.height - 1, rect.y + (y + 0.5) * rect.height / size - 0.5));
+      const y0 = Math.floor(sy), fy = sy - y0;
+      const top = y0 * image.width * 4, bottom = Math.min(image.height - 1, y0 + 1) * image.width * 4;
+      for (let x = 0; x < size; x++) {
+        const a = top + left[x], b = top + right[x], c = bottom + left[x], d = bottom + right[x];
+        const f = fx[x], i = (y * size + x) * 4;
+        for (let k = 0; k < 4; k++) data[i+k] = (src[a+k] * (1-f) + src[b+k] * f) * (1-fy) + (src[c+k] * (1-f) + src[d+k] * f) * fy;
+      }
+    }
+    return { width: size, height: size, data };
   }
 
   function prepareTemplates(images) {
@@ -135,17 +141,26 @@
   }
 
   function background(tile) {
-    const channels = [[], [], []];
-    // Use the perimeter and its median so coordinates and last-move colors do not dominate.
+    const hist = new Uint16Array(3 * 256), result = [0, 0, 0];
+    let count = 0;
+    // The perimeter median discounts coordinate labels and uses the actual
+    // colour of this square, including last-move or selection highlights.
     for (let y = 2; y < SIZE - 2; y++) for (let x = 2; x < SIZE - 2; x++) {
       if (x > 5 && x < SIZE - 6 && y > 4 && y < SIZE - 5) continue;
-      for (let c = 0; c < 3; c++) channels[c].push(tile.data[(y * SIZE + x) * 4 + c]);
+      const i = (y * SIZE + x) * 4;
+      for (let c = 0; c < 3; c++) hist[c * 256 + tile.data[i + c]]++;
+      count++;
     }
-    return channels.map(a => a.sort((a, b) => a - b)[Math.floor(a.length / 2)]);
+    for (let c = 0; c < 3; c++) {
+      let n = 0;
+      for (let v = 0; v < 256; v++) if ((n += hist[c * 256 + v]) > count / 2) { result[c] = v; break; }
+    }
+    return result;
   }
 
-  function score(tile, template, bg, dx = 0, dy = 0, stride = 1) {
-    let error = 0, count = 0;
+  function score(tile, template, bg, dx = 0, dy = 0, stride = 1, cutoff = Infinity) {
+    let error = 0;
+    const count = Math.ceil((SIZE - 8) / stride) ** 2 * 3, limit = cutoff * count * (255 * 255);
     let gain = 1;
     if (template) {
       let product = 0, power = 0;
@@ -159,15 +174,17 @@
       }
       if (power) gain = Math.max(0.72, Math.min(1.2, product / power));
     }
-    for (let y = 4; y < SIZE - 4; y += stride) for (let x = 4; x < SIZE - 4; x += stride) {
-      const i = (y * SIZE + x) * 4;
-      const t = ((y - dy) * SIZE + x - dx) * 4;
-      const alpha = template ? template.data[t + 3] / 255 : 0;
-      for (let c = 0; c < 3; c++) {
-        const expected = template ? Math.min(255, template.data[t + c] * gain) * alpha + bg[c] * (1 - alpha) : bg[c];
-        const delta = Math.min(110, Math.abs(tile.data[i + c] - expected));
-        error += delta * delta;
-        count++;
+    for (let y = 4; y < SIZE - 4; y += stride) {
+      if (error > limit) return Infinity;
+      for (let x = 4; x < SIZE - 4; x += stride) {
+        const i = (y * SIZE + x) * 4;
+        const t = ((y - dy) * SIZE + x - dx) * 4;
+        const alpha = template ? template.data[t + 3] / 255 : 0;
+        for (let c = 0; c < 3; c++) {
+          const expected = alpha === 0 ? bg[c] : Math.min(255, template.data[t + c] * gain) * alpha + bg[c] * (1 - alpha);
+          const delta = Math.min(110, Math.abs(tile.data[i + c] - expected));
+          error += delta * delta;
+        }
       }
     }
     return error / count / (255 * 255);
@@ -176,23 +193,55 @@
   function matchPiece(tile, reference, bg) {
     let best = { error: Infinity, dx: 0, dy: 0, template: reference };
     for (const template of reference.variants) for (const dy of [-2, 0, 2]) for (const dx of [-2, 0, 2]) {
-      const error = score(tile, template, bg, dx, dy, 2);
+      const error = score(tile, template, bg, dx, dy, 2, best.error);
       if (error < best.error) best = { error, dx, dy, template };
     }
     let refined = Infinity;
     for (let dy = best.dy - 1; dy <= best.dy + 1; dy++) for (let dx = best.dx - 1; dx <= best.dx + 1; dx++) {
-      refined = Math.min(refined, score(tile, best.template, bg, dx, dy));
+      refined = Math.min(refined, score(tile, best.template, bg, dx, dy, 1, refined));
     }
     return refined;
   }
 
-  function sameTile(raw, previous) {
+  // Some replay boards draw a translucent dark disc on empty legal targets.
+  // Never remove a mark over a piece: the rest of the inner square must be
+  // plain, and the disc itself must be small, round, centred and flat-filled.
+  function isMoveDot(raw, bg) {
+    const d = raw.data, mid = SIZE / 2, centre = (mid * SIZE + mid) * 4;
+    if (Math.max(...bg.map((v, c) => v - d[centre + c])) < 18) return false;
+    for (let c = 0; c < 3; c++) if (d[centre + c] > bg[c] + 3) return false;
+    let x0 = SIZE, y0 = SIZE, x1 = -1, y1 = -1, count = 0;
+    for (let y = 4; y < SIZE - 4; y++) for (let x = 4; x < SIZE - 4; x++) {
+      const i = (y * SIZE + x) * 4;
+      if (Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i+1] - bg[1]), Math.abs(d[i+2] - bg[2])) <= 12) continue;
+      if (Math.hypot(x + 0.5 - mid, y + 0.5 - mid) > 10) return false;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      count++;
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, fill = count / (w * h);
+    if (w < 7 || w > 19 || h < 7 || h > 19 || Math.abs(w - h) > 1 || fill < 0.69 || fill > 0.94 ||
+        Math.abs(x0 + x1 + 1 - SIZE) > 2 || Math.abs(y0 + y1 + 1 - SIZE) > 2) return false;
+    const r = Math.min(w, h) / 2;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const dist = Math.hypot(x - (x0 + x1) / 2, y - (y0 + y1) / 2), i = (y * SIZE + x) * 4;
+      if (dist < r - 1.5) for (let c = 0; c < 3; c++) if (Math.abs(d[i+c] - d[centre+c]) > 12) return false;
+      if (dist > r + 1) for (let c = 0; c < 3; c++) if (Math.abs(d[i+c] - bg[c]) > 12) return false;
+    }
+    return true;
+  }
+
+  function isUncertain(best, margin) {
+    return best.score > 0.014 || (margin < 0.0015 && margin < best.score * 0.35 + 0.0002);
+  }
+
+  function sameTile(raw, previous, exact = false) {
     // Screen video can vary by a few color levels on stationary pieces. Compare
     // to the last classified image so small differences never accumulate.
     let different = 0, total = 0;
     for (let i = 0; i < raw.length; i += 4) {
       const diff = Math.abs(raw[i] - previous[i]) + Math.abs(raw[i + 1] - previous[i + 1]) +
         Math.abs(raw[i + 2] - previous[i + 2]);
+      if (exact && diff) return false; // Retry a marginal read as soon as its image improves.
       total += diff;
       if (diff > 54 && ++different > 28) return false;
     }
@@ -214,11 +263,11 @@
         width: rect.width / 8, height: rect.height / 8 });
       const index = row * 8 + col, old = cache?.[index];
       let best, margin;
-      if (old && old.templates === templates && sameTile(raw.data, old.data)) {
+      if (old && old.templates === templates && sameTile(raw.data, old.data, isUncertain(old.best, old.margin))) {
         ({ best, margin } = old);
       } else {
         const tile = soften(raw), bg = background(tile);
-        const ranked = [{ key: null, score: score(tile, null, bg) }];
+        const ranked = [{ key: null, score: isMoveDot(raw, bg) ? 0 : score(tile, null, bg) }];
         if (ranked[0].score > 0.0003) for (const key of KEYS) ranked.push({ key, score: matchPiece(tile, templates[key], bg) });
         ranked.sort((a, b) => a.score - b.score);
         best = ranked[0]; margin = ranked.length > 1 ? ranked[1].score - best.score : 1;
@@ -228,9 +277,13 @@
       const rank = orientation === 'w' ? 8 - row : row + 1;
       const square = String.fromCharCode(97 + file) + rank;
       squares[square] = best.key;
-      const unsure = best.score > 0.014 || (margin < 0.0015 && margin < best.score * 0.35 + 0.0002);
-      if (unsure) uncertain.push(square);
+      if (isUncertain(best, margin)) uncertain.push(square);
       details.push({ square, piece: best.key, error: best.score, margin });
+    }
+    // On a minimized/occluded window a flat frame otherwise looks like 64
+    // perfect empty squares. It is not evidence that every piece disappeared.
+    if (!rect.aligned && details.every(cell => cell.piece === null)) {
+      return { squares, uncertain: details.map(cell => cell.square), details, rect };
     }
     return { squares, uncertain, details, rect };
   }

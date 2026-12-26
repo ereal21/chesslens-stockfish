@@ -1,127 +1,61 @@
-# ♞ ChessLens · Stockfish Screen Analyzer
+# ChessLens
 
-**Turn a visible chessboard into a local Stockfish analysis on Windows.** Capture a position, compare up to 12 legal moves, and follow both sides as you step through a game.
+**Compare a move with its alternatives, then play through Stockfish’s reply.** ChessLens is a Windows desktop study tool. Start from a saved position (FEN) or select a board in a finished-game replay. Analysis happens on your PC. There are no accounts, API keys, or usage fees.
 
-[Download the source ZIP](https://github.com/ereal21/chesslens-stockfish/archive/refs/heads/main.zip) · [Installation](#installation) · [Stockfish setup](#stockfish-setup) · [Troubleshooting](#troubleshooting) · [Report a bug](https://github.com/ereal21/chesslens-stockfish/issues/new/choose)
+[Get v1.0.0](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.0.0) · [Installation](#installation) · [Guide](docs/GUIDE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
-ChessLens is the project name. The Windows app and launcher are called **Chess Capture**. Use it for solo practice, post-game review, and analysis where engine assistance is allowed.
+## A first study session
 
-## What you can do
+1. **Try a sample position**, or open **Settings & position**, paste a FEN, and press **Load FEN**.
+2. Select **6 moves**. The first five candidates get numbered badges and different colors; select a row to match its score with its arrow. **Vs best** is the difference from the best score at the same depth, not a verdict on how you played.
+3. Under **Explore this line**, press **Next** to see a candidate, the predicted reply, and your follow-up. Click **Original board** to compare a different move from the same position. These are possible continuations, not guaranteed replies or queued premoves.
 
-- **Capture a board** from any connected display. Drag around the 64 squares once and the selection snaps to the grid.
-- **Watch a replay** with Start live. The app follows legal moves by both sides, shows the recent moves, and refreshes the analysis when the position changes.
-- **Compare moves** with signed scores, differences from the best move, and a continuation for every candidate. Select 3, 6, 8, or 12 options.
-- **Review a position** by loading a FEN, correcting a detected piece, or changing the side to move. Pin the compact window beside your board.
+## See it in action
+
+![ChessLens showing a local practice position, numbered candidate arrows, and Stockfish evaluations](docs/media/ranked-moves.png)
+
+[Watch the short, silent demonstration](https://github.com/ereal21/chesslens-stockfish/releases/download/v1.0.0/chesslens-demo.mp4) · [See the continuation view](docs/media/continuation.png)
 
 ## Installation
 
-### What you need
+**Windows 10/11, x64 Intel or AMD, with [Node.js 24 LTS and npm](https://nodejs.org/en/download).** Minimum Node version: 22.12. Internet is required for the initial downloads; analysis then runs locally.
 
-| Requirement | Details |
-| --- | --- |
-| Windows | Windows 10 or 11 on a 64-bit Intel or AMD PC, with `tar.exe` available |
-| Node.js and npm | Install [Node.js 24 for Windows x64](https://nodejs.org/en/download) with npm. The minimum Node version is 22.12.0. |
-| Internet for installation | Setup downloads Electron, the Neo recognition images, and Stockfish 19. Analysis runs locally afterward. |
-| Board theme | For screen capture, use Chess.com’s **Neo** pieces and a flat board color. The default green board works. |
+**Recommended:** Download **ChessLens-v1.0.0-Windows-source.zip** from the [release](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.0.0), extract the whole ZIP, and double-click **Install ChessLens.cmd** inside the extracted folder. It installs the locked packages, sets up Stockfish, and opens **Chess Capture** (the app window’s name). Use **Start Chess Capture.cmd** next time. This is a source distribution with a Windows launcher, not a signed executable installer.
 
-### Easiest way on Windows
-
-1. Install Node.js using the link above.
-2. [Download the project ZIP](https://github.com/ereal21/chesslens-stockfish/archive/refs/heads/main.zip). Right-click it, choose **Extract All**, and open the extracted folder containing `package.json`.
-3. Double-click **Install ChessLens.cmd**. It installs the locked dependencies, runs setup and launches the app.
-4. Click **Try a sample position**. A move list and arrows confirm the engine is ready.
-
-For later launches, double-click **Start Chess Capture.cmd**. Git, Python, an API key, and a separate Stockfish installation are unnecessary for this route.
-
-### Install from a terminal
-
-With [Git for Windows](https://git-scm.com/download/win) and Node.js installed, run these commands in PowerShell. If you already extracted the ZIP, open a terminal in that folder and start with `npm.cmd ci`.
+From PowerShell instead:
 
 ```powershell
-git clone https://github.com/ereal21/chesslens-stockfish.git
+git clone --branch v1.0.0 https://github.com/ereal21/chesslens-stockfish.git
 cd chesslens-stockfish
 npm.cmd ci
 npm.cmd run setup
 npm.cmd start
 ```
 
-## Stockfish setup
+**Only want FEN analysis?** Use `npm.cmd run setup:study` instead of `npm.cmd run setup`. It skips third-party recognition images. Samples, piece editing, rankings, and continuations work with the original diagram pieces included here. Run the normal setup and restart if you want to add screen capture later.
 
-**The installer downloads Stockfish automatically.** The [setup script](scripts/setup.js) fetches the [official Stockfish 19 Windows x64 universal build](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19), checks the archive’s SHA-256 digest, extracts it under `engine/stockfish/`, and writes `engine/manifest.json`. The app uses that manifest to start the engine over UCI. Nothing needs to be added to your system PATH for Stockfish.
+## Capturing a finished game
 
-Setup also installs Electron and downloads 12 Neo PNGs into `assets/pieces/`. These third-party downloads and generated binaries are excluded from Git. See [third-party notices](THIRD_PARTY_NOTICES.md).
+- For capture, ChessLens currently recognizes the **Neo** piece theme on a flat board. The study diagram has its own artwork. Choose your display and board orientation, click **Capture**, and outline all 64 squares. Use **Start live** only to follow an allowed practice board or a replay.
+- A screenshot cannot reveal castling rights, en passant history, or whose turn it is. Load a full FEN if you have one. Otherwise, check the side and rights before trusting the analysis. Starting at the initial position lets ChessLens follow that history.
+- If the board is obscured or between animation frames, ChessLens can flag uncertain squares. Wait for the settled position or correct the preview; clear the position when switching games.
+- **Fair play:** no engine assistance during games against other people. ChessLens does not submit moves. Captures normally stay in memory; settings and the selected board rectangle are stored locally.
 
-<details>
-<summary>Manual Stockfish download if the automatic download fails</summary>
-
-1. Download the [official Windows x64 ZIP](https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip) to the project folder. Keep the original file name.
-2. In PowerShell, from the project folder, verify and extract the archive with the commands below.
-
-```powershell
-$archive = 'stockfish-windows-x86-64-universal.zip'
-$expected = '3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7'
-if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Stockfish checksum mismatch' }
-Expand-Archive -LiteralPath $archive -DestinationPath engine -Force
-@{
-  version = '19'
-  executable = 'stockfish/stockfish-windows-x86-64-universal.exe'
-  source = 'https://github.com/official-stockfish/Stockfish/tree/sf_19'
-} | ConvertTo-Json | Set-Content -Encoding ascii engine/manifest.json
-npm.cmd run setup
-npm.cmd start
-```
-
-</details>
-
-## First capture
-
-1. Open a practice board or game replay. Choose **White** or **Black** in Chess Capture. If needed, set the screen and bottom edge under **Settings & position**.
-2. Choose **Capture** for one position or **Start live** for automatic updates. Drag around all 64 squares, check the grid, and click **Use this board**.
-3. Pick a move in the list to emphasize its arrow and see the expected reply. The board heading shows whose turn it is.
-
-| Board arrow | Meaning |
-| --- | --- |
-| 🟢 Green | Best, ranked first |
-| 🔵 Blue | Good, ranked second |
-| 🟠 Amber | Mid, ranked third |
-| 🟣 Purple | A selected alternative below the top three |
-| 🔴 Red | Opponent suggestions |
-
-The labels describe rank. **Score** is measured in pawns from the side-to-move perspective. **Vs best** compares scores at the same search depth. If the best move scores +0.45 and an alternative scores +0.15, its difference is −0.30. **M** means forced mate. A dash indicates that a comparison is unavailable. Fewer choices appear when fewer legal moves exist.
-
-## Live tracking and privacy
-
-Live uses a local stream of the selected display without audio and checks the chosen board area. It falls back to repeated screenshots if a stream is unavailable. The app moves aside and pins itself when needed. **Stop live** ends capture and restores the previous window placement and pin setting.
-
-The initial position starts with White. For a first midgame capture, check **Side to move**, castling rights and en passant under **Settings & position**, or load the full FEN. A screenshot cannot recover that history. Starting from the opening lets ChessLens track rights as moves occur.
-
-Normal use keeps captures in memory. The app stores your settings and board rectangle locally. Analysis requires no account or cloud service. Developer UI tests can write screenshots to the ignored `test-output/` directory.
-
-## Troubleshooting
-
-| Problem | What to try |
-| --- | --- |
-| Windows cannot find Node or npm | Reopen the terminal after installation. Check `node --version` and `npm.cmd --version`. |
-| Setup stopped during a download | Check connectivity to GitHub, npm and Chess.com. Rerun `npm.cmd run setup`. For an interrupted npm install, run `npm.cmd ci` first. |
-| Stockfish is missing | Rerun setup. If automatic download fails, use the manual instructions above. Test with **Try a sample position**. |
-| Wrong pieces or orange squares | Stop live, use **Show capture**, clear overlays, and check the Neo theme. Click a square to correct it, then **Analyze board**. |
-| Live lost the position | Keep the board visible. Two quick moves can be reconstructed, but longer gaps may require **Stop live → Reset → Capture**. Use **Change area** if the board moved. |
-| The suggestions are for the wrong side | Check the player color, **Bottom of board**, and **Side to move** independently. |
+See the [guide](docs/GUIDE.md) for scores, board capture, troubleshooting and manual Stockfish setup.
 
 ## Development
 
-Run these commands after setup from the project folder.
+```powershell
+npm.cmd ci
+npm.cmd run setup
+npm.cmd test             # Position, engine protocol, recognition and regression tests
+npm.cmd run test:study   # Electron: ranked lines, navigation, and capture recovery on fixtures
+```
 
-| Command | Purpose |
-| --- | --- |
-| `npm.cmd test` | Run position, recognition, and Stockfish tests |
-| `npm.cmd run test:vision` | Test browser-rendered boards at several sizes and orientations |
-| `npm.cmd run test:ui` | Exercise desktop capture, editing and analysis |
-| `npm.cmd run test:live` | Follow a moving desktop test board through captures, castling and interruptions |
-| `npm.cmd run package` | Create the portable folder at `dist/Chess Capture/` |
+[Recognition](src/recognition.js) identifies pieces from the selected board; [tracking](src/position.js) reconciles legal positions; the [engine adapter](src/engine.js) speaks UCI to Stockfish. More test commands are in [CONTRIBUTING.md](CONTRIBUTING.md). The [six-month roadmap](ROADMAP.md) explains what comes next and how to tell when it works.
 
-The desktop tests need an unlocked Windows session. Keep the full portable folder together when moving your local build.
+## License and dependencies
 
-[Recognition](src/recognition.js) reads the grid and pieces. [Position tracking](src/position.js) validates legal moves with chess.js. The [engine adapter](src/engine.js) communicates with Stockfish. The [Windows workflow](.github/workflows/windows.yml) installs dependencies, runs the test suite, and checks packaging.
+ChessLens code, original diagram artwork, documentation and demonstration media: **GPL-3.0-only**, see [LICENSE](LICENSE). Stockfish is a separate GPLv3 program, not written by this project. The installer fetches its pinned official release. Chess.com recognition references are not bundled in the source release or covered by the ChessLens license. See [third-party notices](THIRD_PARTY_NOTICES.md) for component licenses and source links.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) to report a problem or propose a change. ChessLens is independent of Chess.com and the Stockfish project.
+Independent project; not affiliated with or endorsed by Chess.com, the Stockfish project, or any chess platform.

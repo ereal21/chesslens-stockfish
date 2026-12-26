@@ -85,3 +85,85 @@ test('candidate differences compare like scores and each alternative has its own
   assert.deepEqual(result.candidates.map(c => c.delta), [0,-30,null,null]);
   assert.equal(result.candidates[1].line, 'd4  Nf6');
 });
+
+for (const color of ['w', 'b']) for (const notation of ['O-O', 'O-O-O']) {
+  test('recapture and live legal ' + color + ' ' + notation + ' even when the displayed turn is stale', () => {
+    const game = new Chess('r3k2r/8/8/8/8/8/8/R3K2R ' + color + ' KQkq - 7 11'), start = game.fen();
+    game.move(notation);
+    for (const tracking of [false, true]) {
+      const match = resolvePosition({ tracking, previousFen: start, turn: color, squares: squaresOf(game.fen()) });
+      assert.equal(match.fen, game.fen());
+      assert.deepEqual(match.moves, [notation]);
+    }
+    const rookGame = new Chess(start);
+    rookGame.move(notation === 'O-O' ? 'Rf' + (color === 'w' ? '1' : '8') : 'Rd' + (color === 'w' ? '1' : '8'));
+    const partial = resolvePosition({ tracking: true, previousFen: start, squares: squaresOf(rookGame.fen()) });
+    assert.equal(partial.castleIntermediate, true);
+    assert.equal(partial.castleBaseFen, start);
+    assert.equal(partial.fen, rookGame.fen(), 'rook-alone is also a legal move if it persists');
+  });
+}
+test('without rights or across an attacked square an apparent castle is not accepted', () => {
+  for (const start of ['4k3/8/8/8/8/8/8/4K2R w - - 0 1',
+                        'k4r2/8/8/8/8/8/8/4K2R w K - 0 1']) {
+    const squares = squaresOf(start);
+    delete squares.e1; delete squares.h1;
+    squares.g1 = 'wk'; squares.f1 = 'wr';
+    assert.equal(resolvePosition({ tracking:true, previousFen:start, squares }).unmatched, true);
+    assert.throws(() => resolvePosition({ previousFen:start, squares }), /does not permit that castle/);
+    const rook = new Chess(start); rook.move('Rf1');
+    assert.equal(resolvePosition({ tracking:true, previousFen:start, squares:squaresOf(rook.fen()) }).castleIntermediate, undefined);
+  }
+});
+test('unknown initial history ignores unconfirmed controls; identical boards preserve real clocks and rights', () => {
+  const start = '4k3/8/8/8/8/8/8/4K2R b - - 13 30', squares = squaresOf(start);
+  assert.match(resolvePosition({ tracking:true, squares, castling:'K', ep:'a6' }).fen, / w - - 0 1$/);
+  assert.equal(resolvePosition({ previousFen:start, squares, turn:'w' }).fen, start);
+});
+test('ambiguous two-ply histories are not guessed when a promoted piece was immediately captured', () => {
+  const game = new Chess('r7/4P2k/8/8/8/8/8/4K3 w - - 0 1'), start = game.fen();
+  game.move('e8=N'); game.move('Rxe8+');
+  const squares = squaresOf(game.fen());
+  const match = resolvePosition({ previousFen:start, squares, tracking:true });
+  assert.equal(match.unmatched, true); assert.equal(match.ambiguous, true);
+  assert.equal(match.fen, undefined);
+  assert.throws(() => resolvePosition({ previousFen:start, squares }), /More than one/);
+});
+test('replayable branch starts with its candidate and returns legal SAN, coordinates, turn, post-ply state', () => {
+  const game = new Chess('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 7 15'), start = game.fen();
+  const result = describeAnalysis(start, { bestmove:'e1g1', pv:['e1g1','e8c8','a1c1','invalid','h8h7'],
+    candidates:[{bestmove:'a1b1',pv:['e1g1','e8c8']},{bestmove:'e1c1q'},{bestmove:'a1b1'}] });
+  const expected = ['O-O','O-O-O','Rac1+'];
+  const branch = result.candidates[0];
+  assert.equal(branch.steps.length, expected.length);
+  for (const [i,san] of expected.entries()) {
+    const move = game.move(san);
+    assert.deepEqual(branch.steps[i], { san:move.san, from:move.from, to:move.to, color:move.color, fen:game.fen() });
+  }
+  assert.equal(result.candidates.length, 2);
+  assert.deepEqual(result.candidates[1].steps.map(s => s.san), ['Rb1'], 'mismatched PV root must not be joined to another move');
+  assert.equal(result.line, 'O-O  O-O-O  Rac1+');
+});
+test('missing depth, nonfinite scores and bounded scores never receive a fabricated centipawn difference', () => {
+  for (const [best, alt] of [
+    [{ score:{type:'cp',value:42} }, { score:{type:'cp',value:0} }],
+    [{ depth:14,score:{type:'cp',value:Infinity} }, { depth:14,score:{type:'cp',value:1} }],
+    [{ depth:14,score:{type:'cp',value:0} }, { depth:14,score:{type:'cp',value:1,upperbound:true} }]
+  ]) {
+    const result = describeAnalysis(new Chess().fen(), { ...best, bestmove:'e2e4', candidates:[{ ...alt,bestmove:'d2d4' }] });
+    assert.equal(result.candidates[1].delta, null);
+  }
+});
+
+test('if a move was missed, hold a rook-first frame on the second ply without losing the old rights', () => {
+  const game = new Chess('4k2r/7p/8/8/8/8/P7/4K3 w k - 0 1'), start = game.fen();
+  game.move('a4'); const intermediate = new Chess(game.fen()); intermediate.move('Rf8');
+  const pending = resolvePosition({ tracking:true,previousFen:start,squares:squaresOf(intermediate.fen()) });
+  assert.equal(pending.castleIntermediate, true);
+  assert.equal(pending.castleBaseFen, game.fen());
+  assert.deepEqual(pending.moves, ['a4','Rf8']);
+  game.move('O-O');
+  const complete = resolvePosition({ tracking:true,previousFen:start,squares:squaresOf(game.fen()) });
+  assert.equal(complete.fen, game.fen());
+  assert.deepEqual(complete.moves, ['a4','O-O']);
+});

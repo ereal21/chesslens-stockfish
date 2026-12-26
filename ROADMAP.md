@@ -1,0 +1,18 @@
+# ChessLens roadmap | January–June 2027
+
+These are proposed development priorities, not shipped features or promised dates. The order favors issues that can silently teach the wrong position. Windows x64, offline study, and post-game fair play stay in scope; online move submission does not.
+
+| Target | Work | What “done” looks like |
+| --- | --- | --- |
+| January | Make first setup easier to diagnose. | A clean-install test covers both full capture and FEN-only mode; the UI names the missing component and how to restore it. |
+| February | Make recognition failures reproducible without sharing the whole desktop. | A contributor can submit a synthetic board fixture; automated cases exercise scaling, orientation, occlusion and castling transitions. |
+| March | Import a completed PGN for review. | Replay mainline SAN from a local PGN and step backward or forward without losing castling or en passant rights. Reject malformed input with a useful location. |
+| April | Compare candidate lines more easily. | Return to exactly the same root after exploring two alternatives; expose whose turn and which ply the preview represents to keyboard and screen-reader users. |
+| May | Add measurable engine and recognition benchmarks. | Publish a repeatable local fixture-based command with machine details and separate cold-start, warm-engine and recapture timings. Avoid universal speed claims. |
+| June | Package and test a redistributable Windows build. | Rebuild from a clean checkout, inventory the notices and corresponding source, exclude restricted recognition artwork, and test installation and uninstall on a fresh machine. |
+
+## Where to start helping
+
+- Send the smallest **FEN**, move sequence, or synthetic board that reproduces a tracking problem. Avoid real usernames and whole-screen screenshots.
+- Describe where keyboard focus goes after selecting a move or returning to the board.
+- If you want to work on PGN input or a new piece theme, open a design issue before writing the feature. Include an example, an acceptance test, and the source/license of any artwork.

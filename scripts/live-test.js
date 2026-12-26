@@ -31,9 +31,9 @@ async function run() {
     assert.equal(await page.locator('.candidate-row').count(), 8);
     assert.ok(await page.locator('.candidate-row').first().innerText().then(s => s.includes('Best')));
     const arrows = await page.locator('#moveArrow g').evaluateAll(nodes => nodes.map(n => getComputedStyle(n).color));
-    assert.equal(arrows.length, 3);
-    if (game.turn() === 'b') assert.equal(new Set(arrows).size, 3);
-    else assert.ok(arrows.every(color => ['rgb(217, 41, 55)', 'rgb(201, 16, 37)'].includes(color)));
+    assert.equal(arrows.length, 5);
+    assert.equal(new Set(arrows).size, 5);
+    assert.equal(await page.locator('.workspace').evaluate(el => el.classList.contains('opponent-arrow')), game.turn() !== 'b');
   }
   try {
     await page.waitForFunction(() => state.templates && !state.busy);
@@ -68,7 +68,7 @@ async function run() {
     console.log('PASS real screen selection, automatic docking, Black orientation, White first, eight candidates');
     const row = page.locator('.candidate-row').nth(4);
     await row.click();
-    assert.equal(await page.locator('#moveArrow g').count(), 4);
+    assert.equal(await page.locator('#moveArrow g').count(), 5);
     assert.equal(await page.locator('#moveArrow g[data-active=true]').getAttribute('data-rank'), '5');
     assert.equal(await page.locator('#moveTitle').innerText(), await row.locator('span').nth(1).innerText());
     assert.ok(await page.evaluate(() => $('continuation').textContent.startsWith(state.move.candidates[4].san) && $('board').querySelector('.move-to').dataset.square === state.move.candidates[4].to));

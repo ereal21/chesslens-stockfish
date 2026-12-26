@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 
 async function download(url, file, sha256) {
-  const response = await fetch(url, { headers: { 'User-Agent': 'ChessCapture/1.2' } });
+  const response = await fetch(url, { headers: { 'User-Agent': 'ChessLens/1.0' } });
   if (!response.ok) throw new Error(`Download failed (${response.status}): ${url}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   if (file.endsWith('.png') && !bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
@@ -30,19 +30,26 @@ async function setup() {
     console.log('Installing the Electron desktop runtime...');
     execFileSync(process.execPath, [path.join(root, 'node_modules', 'electron', 'install.js')], { stdio: 'inherit', windowsHide: true });
   }
-  console.log('Downloading Chess.com Neo recognition references...');
-  await Promise.all(['w', 'b'].flatMap(c => [...'pnbrqk'].map(async p => {
-    const file = path.join(root, 'assets', 'pieces', `${c}${p}.png`);
-    try { await fs.access(file); } catch {
-      const resource = `chess-themes/pieces/neo/150/${c}${p}.png`;
-      try {
-        await download(`https://images.chesscomfiles.com/${resource}`, file);
-      } catch (error) {
-        console.warn(error.message, 'Trying the main Chess.com host.');
-        await download(`https://www.chess.com/${resource}`, file);
+  if (process.argv.includes('--study-only')) {
+    console.log('Study-only install: skipping optional recognition images.');
+  } else {
+    console.log('Fetching local recognition references for Neo screen capture...');
+    await Promise.all(['w', 'b'].flatMap(c => [...'pnbrqk'].map(async p => {
+      const file = path.join(root, 'assets', 'pieces', `${c}${p}.png`);
+      try { await fs.access(file); } catch {
+        const resource = `chess-themes/pieces/neo/150/${c}${p}.png`;
+        try {
+          await download(`https://images.chesscomfiles.com/${resource}`, file);
+        } catch (error) {
+          console.warn(error.message, 'Trying the main Chess.com host.');
+          await download(`https://www.chess.com/${resource}`, file);
+        }
       }
-    }
-  })));
+    }))).catch(error => {
+      console.warn('Screen capture references unavailable:', error.message);
+      console.warn('Sample positions and FEN study still work. Rerun npm run setup later for capture.');
+    });
+  }
   const engineDir = path.join(root, 'engine');
   try {
     const manifest = JSON.parse(await fs.readFile(path.join(engineDir, 'manifest.json'), 'utf8'));

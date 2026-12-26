@@ -1,9 +1,11 @@
 const $ = id => document.getElementById(id);
 const api = window.chessCapture;
-const ranks = ['Best', 'Good', 'Mid'];
+// Ordinal ranks, not subjective quality grades. Matching badges work without color.
+const ranks = ['Best', '2nd', '3rd', '4th', '5th'];
+const rankNames = ['Best move', 'Second choice', 'Third choice', 'Fourth choice', 'Fifth choice'];
 const state = { player: 'w', squares: null, region: null, templates: null, uncertain: [],
   previousFen: null, lastFrame: null, source: null, busy: false, stateEdited: false, move: null, tileCache: [],
-  live: false, session: 0, search: 0, selected: 0, moves: [], startAfterSelection: false };
+  live: false, session: 0, search: 0, ply: 0, selected: 0, moves: [], startAfterSelection: false };
 let selectionStart = null, selectionRect = null, selectionImage = null, editSquare = null;
 
 function status(message, kind = '') {
@@ -18,9 +20,10 @@ function saveSettings() {
 function setBusy(busy) {
   state.busy = busy;
   for (const element of document.querySelectorAll('header button, details button, details select, details input, details textarea, #clearButton, #moveCount, #selectBoardButton, #testPositionButton, .square')) {
-    element.disabled = busy || state.live;
+    element.disabled = busy || state.live || (element.classList.contains('square') && (state.ply > 0 || !state.squares));
   }
-  $('liveButton').disabled = busy && !state.live;
+  if (!state.templates) { $('captureButton').disabled = true; $('selectBoardButton').disabled = true; }
+  $('liveButton').disabled = !state.templates || (busy && !state.live);
   $('moveCount').disabled = busy;
   $('pinButton').disabled = false;
   $('analyzeButton').disabled = busy || state.live || !state.squares;
@@ -39,51 +42,110 @@ async function work(fn) {
 function invalidateResult() {
   state.search++;
   state.move = null;
-  state.selected = 0;
+  state.selected = 0; state.ply = 0;
   $('rankings').hidden = true;
   $('candidateMoves').replaceChildren();
   $('moveHeading').textContent = 'Suggested moves';
   $('moveTitle').textContent = state.squares ? 'Ready to analyze' : 'Waiting for a board';
   $('moveTitle').classList.remove('has-move');
+  $('depth').textContent = ''; $('pvSteps').replaceChildren();
   $('moveDescription').textContent = state.squares ? 'Check the pieces and side to move.' : 'Capture once or start live to follow both sides.';
   $('evaluation').textContent = '';
   $('moveArrow').style.display = 'none';
   $('moveArrow').replaceChildren();
-  document.querySelector('.workspace').classList.remove('opponent');
+  document.querySelector('.workspace').classList.remove('opponent', 'opponent-arrow');
 }
 function signed(value) { return (value < 0 ? '−' : '+') + (Math.abs(value) / 100).toFixed(2); }
 function formatScore(score) {
   if (!score) return '—';
-  return score.type === 'mate' ? (score.value < 0 ? '−' : '+') + 'M' + Math.abs(score.value) : signed(score.value);
+  if (!Number.isFinite(score.value)) return '—';
+  const limit = score.lowerbound || score.bound === 'lowerbound' ? '≥' : score.upperbound || score.bound === 'upperbound' ? '≤' : '';
+  return limit + (score.type === 'mate' ? (score.value < 0 ? '−' : '+') + 'M' + Math.abs(score.value) : signed(score.value));
 }
 function selectCandidate(index) {
   const move = state.move?.candidates[index];
   if (!move) return;
   state.selected = index;
-  const label = ranks[index] ? ranks[index] + ' move' : 'Move ' + (index + 1);
+  state.ply = 0;
+  const label = rankNames[index] || 'Choice ' + (index + 1);
   $('moveHeading').textContent = state.move.color === state.player ? label : 'Opponent · ' + label;
   $('moveTitle').textContent = move.san;
   $('moveTitle').classList.add('has-move');
   $('moveDescription').textContent = move.description;
   $('evaluation').textContent = formatScore(move.score);
   $('depth').textContent = move.depth ? 'Depth ' + move.depth : '';
-  $('continuation').textContent = move.line;
+  buildVariation(move);
   [...$('candidateMoves').children].forEach((row, i) => row.setAttribute('aria-pressed', String(i === index)));
   showCapture(false);
   renderBoard();
 }
+// Decode only the placement of a validated engine position. Never move a piece
+// on the captured board or send the preview to the engine/capture tracker.
+function squaresForPreview(fen) {
+  const ranks = (fen || '').split(' ')[0].split('/');
+  if (ranks.length !== 8) return null;
+  const squares = {};
+  for (let r = 0; r < 8; r++) {
+    let file = 0;
+    for (const token of ranks[r]) {
+      if (/^[1-8]$/.test(token)) file += +token;
+      else {
+        if (!/^[prnbqk]$/i.test(token) || file >= 8) return null;
+        squares['abcdefgh'[file++] + (8 - r)] = (token === token.toUpperCase() ? 'w' : 'b') + token.toLowerCase();
+      }
+    }
+    if (file !== 8) return null;
+  }
+  return squares;
+}
+function currentVariation() { return state.move?.candidates[state.selected]?.steps || []; }
+function activeStep() { return state.ply > 0 ? currentVariation()[state.ply - 1] : null; }
+function updateVariation() {
+  const steps = currentVariation(), step = activeStep();
+  $('pvPrevious').disabled = $('pvRoot').disabled = !state.ply;
+  $('pvNext').disabled = state.ply >= steps.length;
+  for (const button of $('pvSteps').children) button.setAttribute('aria-pressed', String(+button.dataset.ply === state.ply));
+  $('pvStatus').textContent = step
+    ? 'After ' + (step.color === 'w' ? 'White' : 'Black') + ' plays ' + step.san + ' · ' + state.ply + '/' + steps.length
+    : 'Analysis position · choose a move to preview';
+}
+function setPly(ply) {
+  const steps = currentVariation();
+  if (!Number.isInteger(ply) || ply < 0 || ply > steps.length) return;
+  state.ply = ply; updateVariation(); showCapture(false); renderBoard();
+}
+function buildVariation(move) {
+  const steps = currentVariation(), list = $('pvSteps');
+  list.replaceChildren();
+  $('continuation').textContent = move.line || move.san;
+  $('continuation').hidden = !!steps.length;
+  $('pvPanel').hidden = !steps.length;
+  let number = Number(state.move.fen?.split(' ')[5]) || 1;
+  steps.forEach((step, index) => {
+    const button = document.createElement('button');
+    button.type = 'button'; button.dataset.ply = index + 1;
+    button.textContent = number + (step.color === 'w' ? '. ' : '… ') + step.san;
+    button.setAttribute('aria-label', 'Preview ' + (step.color === 'w' ? 'White' : 'Black') + ' ' + step.san + ', ply ' + (index + 1));
+    button.addEventListener('click', () => setPly(index + 1)); list.append(button);
+    if (step.color === 'b') number++;
+  });
+  updateVariation();
+}
+$('pvPrevious').addEventListener('click', () => setPly(state.ply - 1));
+$('pvNext').addEventListener('click', () => setPly(state.ply + 1));
+$('pvRoot').addEventListener('click', () => setPly(0));
 function renderCandidates(result) {
   const list = $('candidateMoves');
   list.replaceChildren();
   $('rankings').hidden = false;
   document.querySelector('.workspace').classList.toggle('opponent', result.color !== state.player);
-  $('scoreNote').textContent = 'Scores favor ' + (result.color === 'w' ? 'White' : 'Black') + ' when positive. M means mate.';
+  $('scoreNote').textContent = 'Positive favors ' + (result.color === 'w' ? 'White' : 'Black') + '. 1.00 = one pawn; M = mate. Vs best compares equal-depth scores.';
   result.candidates.forEach((move, i) => {
     const row = document.createElement('button');
     row.className = 'candidate-row';
     row.dataset.rank = i + 1;
-    const delta = i === 0 ? '—' : move.delta === null ? '—' : signed(move.delta);
-    const values = [ranks[i] || i + 1, move.san, move.from + ' → ' + move.to, formatScore(move.score), delta];
+    const delta = i === 0 || !Number.isFinite(move.delta) ? '—' : signed(move.delta);
+    const values = [i === 0 ? '① Best' : '#' + (i + 1), move.san, move.from + ' → ' + move.to, formatScore(move.score), delta];
     values.forEach((value, col) => {
       const span = document.createElement('span');
       span.textContent = value;
@@ -110,8 +172,10 @@ function drawArrows() {
   svg.replaceChildren();
   const candidates = state.move?.candidates || [];
   svg.style.display = candidates.length ? 'block' : 'none';
-  const visible = candidates.slice(0, 3);
-  if (state.selected >= 3 && candidates[state.selected]) visible.push(candidates[state.selected]);
+  const step = activeStep();
+  const visible = step ? [{ ...step, rank: state.selected + 1 }] : candidates.slice(0, ranks.length);
+  if (!step && state.selected >= ranks.length && candidates[state.selected]) visible.push(candidates[state.selected]);
+  document.querySelector('.workspace').classList.toggle('opponent-arrow', (step?.color || state.move?.color) !== state.player && !!candidates.length);
   const arrows = visible.map(move => {
     const [fx, fy] = screenPosition(move.from), [tx, ty] = screenPosition(move.to);
     return { move, x: fx * 100 + 50, y: fy * 100 + 50, dx: (tx - fx) * 100, dy: (ty - fy) * 100 };
@@ -125,6 +189,7 @@ function drawArrows() {
     const { move, x, y, dx, dy } = arrow;
     const active = move.rank === state.selected + 1;
     const length = Math.hypot(dx, dy);
+    if (!length) continue;
     // Fan out collinear moves such as e2–e3 and e2–e4, including promotions.
     const parallel = arrows.filter(a => a.dx * dy === a.dy * dx && a.dx * dx + a.dy * dy > 0 &&
       (a.move.from === move.from || a.move.to === move.to));
@@ -142,34 +207,45 @@ function drawArrows() {
       stroke:'currentColor', 'stroke-width':active ? 17 : 13, 'stroke-linecap':'round' }));
     group.append(create('path', { d: `M0 0 L${-head} ${head * .68} L${-head * .78} 0 L${-head} ${-head * .68} Z`,
       fill:'currentColor', transform:`translate(${tipX} ${tipY}) rotate(${angle * 180 / Math.PI})` }));
+    const bx = (x + 2 * cx + shaftX) / 4, by = (y + 2 * cy + shaftY) / 4;
+    group.append(create('circle', {cx:bx, cy:by, r:14, fill:'#15211b', stroke:'currentColor', 'stroke-width':3}));
+    const badge = create('text', {x:bx, y:by + 6.5, 'text-anchor':'middle', fill:'white', 'font-size':19, 'font-weight':700});
+    badge.textContent = move.rank; group.append(badge);
     if (active) svg.append(group);
     else svg.prepend(group);
   }
 }
 function renderBoard() {
-  $('board').replaceChildren();
+  const step = activeStep(), diagram = step ? squaresForPreview(step.fen) : null;
+  const pieces = diagram || state.squares;
+  const grid = document.createDocumentFragment();
   for (let row = 0; row < 8; row++) for (let col = 0; col < 8; col++) {
-    const square = squareAt(row, col), piece = state.squares?.[square];
+    const square = squareAt(row, col), piece = pieces?.[square];
     const cell = document.createElement('button');
     cell.className = `square${(row + col) % 2 ? ' dark' : ''}${state.uncertain.includes(square) ? ' uncertain' : ''}`;
-    const candidate = state.move?.candidates[state.selected];
+    const candidate = step || state.move?.candidates[state.selected];
     if (candidate?.from === square) cell.classList.add('move-from');
     if (candidate?.to === square) cell.classList.add('move-to');
     cell.dataset.square = square;
     cell.setAttribute('aria-label', `${square}: ${piece || 'empty'}`);
-    cell.disabled = state.busy || state.live || !state.squares;
+    cell.disabled = state.busy || state.live || !!step || !state.squares;
     cell.tabIndex = state.squares ? 0 : -1;
     cell.addEventListener('click', () => openPieceEditor(square));
-    if (piece) { const img = document.createElement('img'); img.src = `../assets/pieces/${piece}.png`; img.alt = piece; cell.append(img); }
+    if (piece) { const img = document.createElement('img'); img.src = `../assets/diagram/${piece}.svg`; img.alt = piece; cell.append(img); }
     if (col === 0) { const span = document.createElement('span'); span.className = 'coord rank'; span.textContent = square[1]; cell.append(span); }
     if (row === 7) { const span = document.createElement('span'); span.className = 'coord file'; span.textContent = square[0]; cell.append(span); }
-    $('board').append(cell);
+    grid.append(cell);
   }
+  $('board').replaceChildren(grid);
   $('boardEmpty').hidden = !!state.squares;
   const turn = $('turnSelect').value;
   $('turnLabel').textContent = state.squares ? (turn === 'w' ? 'White' : 'Black') + ' to move · ' + (turn === state.player ? 'You' : 'Opponent') : 'Board';
-  $('boardStatus').textContent = !state.squares ? 'Chess.com · Neo pieces' : state.uncertain.length
-    ? state.uncertain.length + ' to review in orange' : state.live ? '● Watching board' : 'Click a square to edit';
+  if (state.captureReview && state.squares) $('turnLabel').textContent = 'Captured board · unverified';
+  const displayedTurn = step ? (step.color === 'w' ? 'b' : 'w') : turn;
+  document.querySelector('.workspace').classList.toggle('opponent-turn', !!state.squares && !state.captureReview && displayedTurn !== state.player);
+  if (step) $('turnLabel').textContent = 'Line preview · ' + (step.color === 'w' ? 'Black' : 'White') + ' to move';
+  $('boardStatus').textContent = step ? 'After ' + (step.color === 'w' ? 'White' : 'Black') + ' played ' + step.san : !state.squares ? 'Chess.com · Neo pieces' : state.uncertain.length
+    ? state.uncertain.length + ' to review in orange' : state.captureReview ? 'Check the position before analyzing' : state.live ? '● Watching board' : 'Click a square to edit';
   $('selectBoardButton').textContent = state.region ? 'Change area' : 'Select area';
   $('history').hidden = !state.moves.length;
   $('history').textContent = 'Recent  ' + state.moves.slice(-8).map((move, index, recent) => {
@@ -207,7 +283,7 @@ async function analyzeCurrent() {
 async function analyzeResolved(resolved) {
   invalidateResult();
   const token = state.search;
-  state.previousFen = resolved.fen;
+  state.previousFen = resolved.fen; state.captureReview = false;
   state.confirmed = signature(state.squares);
   updatePositionFields(resolved.fen);
   $('positionNote').textContent = resolved.note;
@@ -239,8 +315,12 @@ async function readFrame(frame) {
 }
 function displayFrame({ frame, image, detected, offsetX, offsetY }) {
   state.lastFrame = frame; state.source = 'capture';
-  state.region = { ...state.region, x: detected.rect.x + offsetX, y: detected.rect.y + offsetY, width: detected.rect.width, height: detected.rect.height };
-  saveSettings();
+  if (detected.rect.aligned) {
+    const rect = { x: detected.rect.x + offsetX, y: detected.rect.y + offsetY, width: detected.rect.width, height: detected.rect.height };
+    if (Object.entries(rect).some(([k,v]) => state.region[k] !== v)) {
+      state.region = { ...state.region, ...rect }; saveSettings();
+    }
+  }
   state.squares = detected.squares; state.uncertain = detected.uncertain;
   const crop = $('capturedBoard');
   crop.width = Math.round(detected.rect.width); crop.height = Math.round(detected.rect.height);
@@ -249,20 +329,78 @@ function displayFrame({ frame, image, detected, offsetX, offsetY }) {
   showCapture(false);
   renderBoard();
 }
-async function processFrame(frame) {
-  $('turnSelect').value = state.player;
-  invalidateResult();
-  status('Reading the board…', 'busy');
-  const read = await readFrame(frame);
-  state.moves = [];
+// Keep exactly one speculative rook landing, not a general rewind buffer. The
+// legally matched pre-rook position is the only alternate anchor. Never roll
+// back a legitimate successor, infer castling rights, or choose ambiguous lines.
+function castleBackupFor(resolved, previousFen, ttl) {
+  if (!resolved.castleIntermediate || !resolved.moves?.length) return null;
+  const rookSan = resolved.moves.at(-1), castle = /f[18][+#]?$/.test(rookSan) ? 'O-O' : /d[18][+#]?$/.test(rookSan) ? 'O-O-O' : null;
+  if (!castle) return null;
+  const anchored = !!resolved.castleBaseFen;
+  return {fen:resolved.castleBaseFen || previousFen, afterFen:resolved.fen, castle,
+    prefix:anchored ? [] : resolved.moves.slice(0,-1),
+    historyLength:state.moves.length + (anchored ? resolved.moves.length - 1 : 0), expires:performance.now() + ttl};
+}
+async function recoverCastle(resolved, backup, previousFen, squares) {
+  if (!resolved.unmatched || resolved.ambiguous || !backup || backup.afterFen !== previousFen ||
+      backup.historyLength > state.moves.length || performance.now() >= backup.expires) return null;
+  const earlier = await api.position({squares, previousFen:backup.fen, tracking:true});
+  const moves = earlier.moves, n = backup.prefix.length;
+  if (!moves || (moves.length !== n + 1 && moves.length !== n + 2) ||
+      !backup.prefix.every((m,i) => m === moves[i]) || moves[n].replace(/[+#]$/, '') !== backup.castle) return null;
+  return earlier;
+}
+// A fresh capture can arrive while a piece is sliding. Retry once using the
+// same saved rectangle; no indefinite capture loop and no further screen read
+// for imported fixtures, a reoriented saved image, or a displayed PV.
+async function processFrame(frame, retryAllowed = false) {
+  const prior = state.source === 'sample' ? null : state.previousFen;
+  const turn = prior || state.stateEdited ? $('turnSelect').value : state.player;
+  invalidateResult(); renderBoard(); status('Reading the board…', 'busy');
+  let read, resolved, issue, rewindTo;
+  for (let attempt = 0; attempt < (retryAllowed ? 2 : 1); attempt++) {
+    read = null; resolved = null; issue = ''; rewindTo = null;
+    try {
+      if (attempt) {
+        await new Promise(resolve => setTimeout(resolve, 220));
+        frame = await api.capture($('displaySelect').value, state.region);
+        if (frame.displayId !== state.region.displayId || frame.width !== state.region.frameWidth || frame.height !== state.region.frameHeight)
+          throw new Error('Screen size changed. Select the board area again.');
+      }
+      read = await readFrame(frame);
+      const {squares, uncertain, rect} = read.detected;
+      if (!rect.aligned) issue = 'Board edges are unclear. Keep all 64 squares visible or select the area again.';
+      else if (uncertain.length) issue = 'Review the orange squares against Show capture, then analyze the board.';
+      else {
+        resolved = await api.position({squares, turn, previousFen:prior, tracking:!!prior && !state.stateEdited,
+          overrideState:state.stateEdited, ep:state.stateEdited ? $('epSquare').value.trim() || '-' : '-',
+          castling:state.stateEdited ? [...document.querySelectorAll('.castling input:checked')].map(x => x.value).join('') || '-' : '-'});
+        if (resolved.unmatched && state.castleBackup) {
+          const earlier = await recoverCastle(resolved, state.castleBackup, prior, squares);
+          if (earlier) { resolved = earlier; rewindTo = state.castleBackup.historyLength; }
+        }
+        if (resolved.unmatched) issue = resolved.note || 'No legal continuation matches. Check side to move and castling rights, then analyze to start a new position.';
+      }
+    } catch (error) { issue = error.message; }
+    if (!issue && !(resolved?.castleIntermediate && retryAllowed && attempt === 0)) break;
+    if (retryAllowed && attempt === 0) status('Checking a second frame…', 'busy');
+  }
+  if (!read) throw new Error(issue || 'No board captured.');
+  state.captureReview = !!issue;
   displayFrame(read);
-  if (state.uncertain.length) {
+  if (issue) {
     $('moveTitle').textContent = 'Check the board';
-    $('moveDescription').textContent = 'Review the orange squares. Click a square to fix it, then analyze the board.';
-    status('Compare the pieces with Show capture.', 'error');
+    $('moveDescription').textContent = issue;
+    $('fenInput').value = ''; state.confirmed = null;
+    $('positionNote').textContent = 'Showing an unverified capture. Check the pieces and whose turn it is; for a different game use Reset then Capture.';
+    status(issue, 'error');
     return;
   }
-  await analyzeCurrent();
+  if (rewindTo !== null) state.moves.length = rewindTo;
+  if (resolved.fen !== prior) state.castleBackup = castleBackupFor(resolved, prior, 15000);
+  if (!resolved.moves) state.moves = [];
+  else state.moves.push(...resolved.moves);
+  await analyzeResolved(resolved);
 }
 
 function signature(squares) {
@@ -283,9 +421,10 @@ async function stopLive(message = 'Live stopped. The last position is available 
   releaseStream();
   if ($('moveTitle').textContent === 'Thinking…') invalidateResult();
   $('liveButton').disabled = true;
-  await Promise.all([api.cancel(), api.watch(null), setPinned(!!state.pinBeforeLive)]);
+  const cleanup = await Promise.allSettled([api.cancel(), api.watch(null), setPinned(!!state.pinBeforeLive)]);
   liveControls();
-  status(message, error ? 'error' : '');
+  const failure = cleanup.find(x => x.status === 'rejected');
+  status(failure ? 'Stopped. ' + (failure.reason.message || failure.reason) : message, error || failure ? 'error' : '');
 }
 async function startLive() {
   if (state.live || state.busy) return;
@@ -305,17 +444,20 @@ async function startLive() {
     const validBase = state.source !== 'sample' && state.squares && !state.stateEdited && !state.uncertain.length &&
       state.previousFen && state.confirmed === signature(state.squares);
     const tracker = { base: validBase ? state.previousFen : null, accepted: validBase ? signature(state.squares) : null,
-      pending: null, misses: 0, seen: false };
+      pending: null, misses: 0, seen: false, castleBackup:validBase ? state.castleBackup : null };
     if (!validBase) { invalidateResult(); state.moves = []; state.squares = null; showCapture(false); $('showCaptureButton').hidden = true; }
     $('positionDetails').open = false;
     status('Live · waiting for a stable board');
     state.timer = setTimeout(() => beginWatching(session, tracker), 100);
-  } catch (error) { status(error.message, 'error'); $('moveDescription').textContent = error.message; }
+  } catch (error) {
+    state.live = false; releaseStream(); await api.watch(null).catch(() => {});
+    status(error.message, 'error'); $('moveDescription').textContent = error.message;
+  }
   finally { setBusy(false); liveControls(); }
 }
 function liveIssue(tracker, message) {
-  tracker.pending = null;
-  if (++tracker.misses < 3) return;
+  tracker.pending = null; tracker.pendingResult = null;
+  if (++tracker.misses < 2) return;
   if (state.move || $('moveTitle').textContent === 'Thinking…') {
     invalidateResult(); renderBoard(); api.cancel().catch(() => {});
   }
@@ -400,16 +542,28 @@ async function pollBoard(session, tracker) {
     if (tracker.seen && key === tracker.accepted && !tracker.misses) {
       tracker.pending = null; return;
     }
-    // Confirm an unknown starting board twice. Later moves have a legal predecessor.
-    if (!tracker.base && tracker.pending !== key) { tracker.pending = key; return; }
-    const resolved = await api.position({ squares, turn: state.stateEdited ? $('turnSelect').value : state.player,
+    // Require two matching observations for any change; a rook may animate before its king.
+    if (key !== tracker.accepted && tracker.pending !== key) {
+      tracker.pending = key; tracker.pendingAt = performance.now(); tracker.pendingResult = null;
+      return;
+    }
+    let resolved = (tracker.pending === key && tracker.pendingResult) || await api.position({ squares, turn: state.stateEdited ? $('turnSelect').value : state.player,
       previousFen: tracker.base, tracking: true, overrideState: state.stateEdited,
       castling: [...document.querySelectorAll('.castling input:checked')].map(x => x.value).join('') || '-',
       ep: $('epSquare').value.trim() || '-' });
     if (!valid()) return;
-    if (resolved.unmatched) {
-      liveIssue(tracker, 'Move sequence unclear. Stop live and capture again to resync.'); return;
+    if (resolved.unmatched && tracker.castleBackup) {
+      const earlier = await recoverCastle(resolved, tracker.castleBackup, tracker.base, squares);
+      if (!valid()) return;
+      if (earlier) { state.moves.length = tracker.castleBackup.historyLength; resolved = earlier; }
     }
+    if (resolved.unmatched) {
+      liveIssue(tracker, resolved.note || 'Move sequence unclear. Stop live and capture again to resync.'); return;
+    }
+    if (resolved.castleIntermediate && tracker.pending === key && performance.now() - tracker.pendingAt < 480) {
+      tracker.pendingResult = resolved; return;
+    }
+    if (key !== tracker.accepted) tracker.castleBackup = state.castleBackup = castleBackupFor(resolved, tracker.base, 1800);
     const unchanged = key === tracker.accepted;
     tracker.pending = null; tracker.misses = 0; tracker.seen = true;
     tracker.base = resolved.fen; tracker.accepted = key;
@@ -452,8 +606,10 @@ $('copyFen').addEventListener('click', async () => {
   } catch { $('fenInput').select(); status('Press Ctrl+C to copy the selected FEN.'); }
 });
 function showCapture(show) {
+  if (show && state.ply) setPly(0); // Original screenshot is never a hypothetical position.
   $('capturedBoard').hidden = !show;
   $('board').inert = show;
+  $('moveArrow').hidden = show;
   $('showCaptureButton').textContent = show ? 'Show detected pieces' : 'Show capture';
   $('showCaptureButton').setAttribute('aria-pressed', String(show));
 }
@@ -466,14 +622,14 @@ async function capture(selectNew = false) {
     status('Capturing your screen…', 'busy');
     const frame = await api.capture($('displaySelect').value, selectNew ? null : state.region);
     if (selectNew || !state.region || state.region.displayId !== frame.displayId || state.region.frameWidth !== frame.width || state.region.frameHeight !== frame.height) {
-      await openSelection(frame); return;
+      await openSelection(frame, true); return;
     }
-    await processFrame(frame);
+    await processFrame(frame, true);
   });
 }
 
-async function openSelection(frame) {
-  state.selectionFrame = frame;
+async function openSelection(frame, freshCapture = false) {
+  state.selectionFrame = frame; state.selectionCanRetry = freshCapture;
   selectionImage = await imageFromUrl(frame.dataUrl);
   const canvas = $('selectionCanvas'); canvas.width = frame.width; canvas.height = frame.height;
   selectionStart = null; selectionRect = null;
@@ -538,7 +694,7 @@ $('selectionDialog').addEventListener('cancel', () => { state.startAfterSelectio
 $('confirmSelection').addEventListener('click', () => {
   if (!selectionRect) return;
   state.region = { ...selectionRect, displayId: state.selectionFrame.displayId, frameWidth: state.selectionFrame.width, frameHeight: state.selectionFrame.height };
-  state.previousFen = null; state.stateEdited = false;
+  state.previousFen = null; state.castleBackup = null; state.stateEdited = false;
   saveSettings(); $('selectionDialog').close();
   const frame = state.selectionFrame;
   state.selectionFrame = null; selectionImage = null;
@@ -548,15 +704,15 @@ $('confirmSelection').addEventListener('click', () => {
     state.startAfterSelection = false;
     state.squares = null; state.lastFrame = null;
     startLive();
-  } else work(() => processFrame(frame));
+  } else work(() => processFrame(frame, state.selectionCanRetry));
 });
 
 function openPieceEditor(square) {
-  if (!state.squares || state.busy || state.live) return;
+  if (!state.squares || state.busy || state.live || state.ply) return;
   editSquare = square; $('pieceHeading').textContent = `Piece on ${square}`; $('pieceDialog').showModal();
 }
 function setPiece(piece) {
-  if (!editSquare) return;
+  if (!editSquare || state.ply) return;
   state.squares[editSquare] = piece;
   state.uncertain = state.uncertain.filter(s => s !== editSquare);
   state.source = 'edited'; state.moves = [];
@@ -566,7 +722,7 @@ function setPiece(piece) {
 for (const key of BoardVision.KEYS) {
   const button = document.createElement('button'), image = document.createElement('img');
   const name = `${key[0] === 'w' ? 'White' : 'Black'} ${({ p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' })[key[1]]}`;
-  image.src = `../assets/pieces/${key}.png`; image.alt = name; button.title = name; button.setAttribute('aria-label', name);
+  image.src = `../assets/diagram/${key}.svg`; image.alt = name; button.title = name; button.setAttribute('aria-label', name);
   button.append(image); button.addEventListener('click', () => setPiece(key)); $('piecePalette').append(button);
 }
 $('emptySquareButton').addEventListener('click', () => setPiece(null));
@@ -578,6 +734,7 @@ function playerButtons() {
   }
 }
 function setPlayer(color) {
+  if (state.player !== color && state.source === 'capture') { state.previousFen = null; state.confirmed = null; state.tileCache = []; }
   state.moves = []; state.player = color; $('turnSelect').value = color; $('orientation').value = color;
   playerButtons(); invalidateResult(); renderBoard(); saveSettings();
   if (state.source === 'capture' && state.lastFrame && state.region) work(() => processFrame(state.lastFrame));
@@ -590,6 +747,7 @@ $('selectBoardButton').addEventListener('click', () => capture(true));
 $('analyzeButton').addEventListener('click', () => work(analyzeCurrent));
 $('displaySelect').addEventListener('change', () => { state.region = null; saveSettings(); renderBoard(); status('Screen changed. Capture to select the board.'); });
 $('orientation').addEventListener('change', () => {
+  if (state.source === 'capture') { state.previousFen = null; state.confirmed = null; state.tileCache = []; }
   invalidateResult(); renderBoard(); saveSettings();
   if (state.source === 'capture' && state.lastFrame && state.region) work(() => processFrame(state.lastFrame));
 });
@@ -599,7 +757,7 @@ for (const element of [$('turnSelect'), $('epSquare'), ...document.querySelector
 }
 $('clearButton').addEventListener('click', () => {
   state.moves = []; state.squares = null; state.previousFen = null; state.lastFrame = null; state.source = null; state.uncertain = []; state.stateEdited = false;
-  state.confirmed = null; state.tileCache = [];
+  state.confirmed = null; state.castleBackup = null; state.captureReview = false; state.tileCache = [];
   $('turnSelect').value = state.player; $('fenInput').value = ''; $('epSquare').value = '-';
   for (const box of document.querySelectorAll('.castling input')) box.checked = false;
   $('positionNote').textContent = 'Screenshots and analysis stay on this computer.';
@@ -609,7 +767,7 @@ $('clearButton').addEventListener('click', () => {
 async function loadAndAnalyze(fen, source = 'fen') {
   const position = await api.loadFen(fen);
   state.moves = [];
-  state.squares = position.squares; state.previousFen = position.fen; state.source = source; state.uncertain = [];
+  state.castleBackup = null; state.captureReview = false; state.squares = position.squares; state.previousFen = position.fen; state.source = source; state.uncertain = [];
   showCapture(false); $('showCaptureButton').hidden = true;
   updatePositionFields(position.fen); invalidateResult(); renderBoard(); await analyzeCurrent();
 }
@@ -632,9 +790,12 @@ async function init() {
       option.textContent = `${display.name}${display.primary ? ' · main' : ''}`; $('displaySelect').append(option);
     }
     $('displaySelect').value = displays.some(d => d.id === saved.display) ? saved.display : (displays.find(d => d.primary) || displays[0])?.id;
-    const images = await Promise.all(BoardVision.KEYS.map(async key => [key, pixels(await imageFromUrl(`../assets/pieces/${key}.png`))]));
-    state.templates = BoardVision.prepareTemplates(Object.fromEntries(images));
-    invalidateResult(); renderBoard(); status('Ready · use Capture or Start live');
+    try {
+      const images = await Promise.all(BoardVision.KEYS.map(async key => [key, pixels(await imageFromUrl(`../assets/pieces/${key}.png`))]));
+      state.templates = BoardVision.prepareTemplates(Object.fromEntries(images));
+    } catch { state.templates = null; }
+    invalidateResult(); renderBoard();
+    status(state.templates ? 'Ready: use Capture or Start live' : 'Ready for FEN study. To enable screen capture, run npm run setup, then restart.');
   } catch (error) { status(`Setup needed: ${error.message}`, 'error'); }
   finally { setBusy(false); }
 }
