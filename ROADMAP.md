@@ -11,6 +11,10 @@ These are proposed development priorities, not shipped features or promised date
 | May | Add measurable engine and recognition benchmarks. | Publish a repeatable local fixture-based command with machine details and separate cold-start, warm-engine and recapture timings. Avoid universal speed claims. |
 | June | Package and test a redistributable Windows build. | Rebuild from a clean checkout, inventory the notices and corresponding source, exclude restricted recognition artwork, and test installation and uninstall on a fresh machine. |
 
+### Shipped toward January: v1.0.1
+
+The offline installation doctor now distinguishes FEN-only and capture readiness. Setup repairs damaged references and Stockfish rather than accepting empty existing files. Clean-install CI checks the study-only path separately before enabling capture. Richer in-app recovery guidance remains open.
+
 ## Where to start helping
 
 - Send the smallest **FEN**, move sequence, or synthetic board that reproduces a tracking problem. Avoid real usernames and whole-screen screenshots.

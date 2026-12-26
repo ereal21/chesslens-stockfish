@@ -30,6 +30,15 @@ npm.cmd start
 
 </details>
 
+## Check an installation offline
+
+From the source folder run `npm.cmd run doctor` (or `node scripts/doctor.js`). It checks the supported host, the Chess library entry file, Windows executable headers and section extents, the engine manifest, and each decoded Neo PNG. It does not write files, download anything or run binaries. It is not a full integrity scan or a runtime test. Open **Try a sample position** to verify actual engine analysis.
+
+- Exit **0** means the core study files pass; missing capture images are normal after a study-only install. Use `npm.cmd run doctor -- --require-capture` to require all 12 images as well. A failed required check returns **1**; invalid CLI usage returns **2**.
+- If Electron or the chess library is incomplete: close ChessLens, run `npm.cmd ci`, then `npm.cmd run setup`.
+- If Stockfish alone is incomplete: run `npm.cmd run setup:study`. It retains a structurally valid custom engine, otherwise restores the pinned official build and updates its manifest.
+- For missing or damaged references: run `npm.cmd run setup`. Healthy images are reused, and a newly fetched image must decode before replacing the old file. A failed optional download does not stop FEN study. Restart the app after repair.
+
 ## First capture
 
 1. Open a solo practice board or a saved game replay. Choose **White** or **Black** in Chess Capture. If needed, set the screen and bottom edge under **Settings & position**.

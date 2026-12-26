@@ -5,7 +5,7 @@ const os = require('node:os');
 
 function enginePath(root) {
   const dir = path.resolve(root, 'engine');
-  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8').replace(/^\uFEFF/, ''));
   const executable = path.resolve(dir, manifest.executable);
   if (!executable.startsWith(dir + path.sep)) throw new Error('Invalid engine path.');
   return executable;

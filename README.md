@@ -2,7 +2,7 @@
 
 **Compare a move with its alternatives, then play through Stockfish’s reply.** ChessLens is a Windows desktop study tool. Start from a saved position (FEN) or select a board in a finished-game replay. Analysis happens on your PC. There are no accounts, API keys, or usage fees.
 
-[Get v1.0.0](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.0.0) · [Installation](#installation) · [Guide](docs/GUIDE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
+[Get v1.0.1](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.0.1) · [Installation](#installation) · [Guide](docs/GUIDE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 ## A first study session
 
@@ -20,12 +20,12 @@
 
 **Windows 10/11, x64 Intel or AMD, with [Node.js 24 LTS and npm](https://nodejs.org/en/download).** Minimum Node version: 22.12. Internet is required for the initial downloads; analysis then runs locally.
 
-**Recommended:** Download **ChessLens-v1.0.0-Windows-source.zip** from the [release](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.0.0), extract the whole ZIP, and double-click **Install ChessLens.cmd** inside the extracted folder. It installs the locked packages, sets up Stockfish, and opens **Chess Capture** (the app window’s name). Use **Start Chess Capture.cmd** next time. This is a source distribution with a Windows launcher, not a signed executable installer.
+**Recommended:** Download **ChessLens-v1.0.1-Windows-source.zip** from the [release](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.0.1), extract the whole ZIP, and double-click **Install ChessLens.cmd** inside the extracted folder. It installs the locked packages, sets up Stockfish, and opens **Chess Capture** (the app window’s name). Use **Start Chess Capture.cmd** next time. This is a source distribution with a Windows launcher, not a signed executable installer.
 
 From PowerShell instead:
 
 ```powershell
-git clone --branch v1.0.0 https://github.com/ereal21/chesslens-stockfish.git
+git clone --branch v1.0.1 https://github.com/ereal21/chesslens-stockfish.git
 cd chesslens-stockfish
 npm.cmd ci
 npm.cmd run setup
@@ -33,6 +33,8 @@ npm.cmd start
 ```
 
 **Only want FEN analysis?** Use `npm.cmd run setup:study` instead of `npm.cmd run setup`. It skips third-party recognition images. Samples, piece editing, rankings, and continuations work with the original diagram pieces included here. Run the normal setup and restart if you want to add screen capture later.
+
+**Not sure whether setup finished?** From the extracted folder, run `npm.cmd run doctor`. It checks files locally without launching anything and tells you whether FEN study and screen capture are set up separately. See [repair steps and exit codes](docs/GUIDE.md#check-an-installation-offline).
 
 ## Capturing a finished game
 
