@@ -24,6 +24,8 @@ Try the [two-position castling exercise](docs/CASTLING-LAB.md): the pieces look 
 
 **Recommended:** Download **ChessLens-v1.0.1-Windows-source.zip** from the [release](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.0.1), extract the whole ZIP, and double-click **Install ChessLens.cmd** inside the extracted folder. It installs the locked packages, sets up Stockfish, and opens **Chess Capture** (the app window’s name). Use **Start Chess Capture.cmd** next time. This is a source distribution with a Windows launcher, not a signed executable installer.
 
+**Maintainers:** `npm run package` copies local files, including optional third-party artwork, and is for personal use only; do not redistribute its output. For a fresh, artwork-free private candidate, see the [study-only packaging recipe](docs/PRIVATE-STUDY-PACKAGE.md). No public portable binary is provided.
+
 From PowerShell instead:
 
 ```powershell
