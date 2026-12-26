@@ -10,6 +10,8 @@
 2. Select **6 moves**. The first five candidates get numbered badges and different colors; select a row to match its score with its arrow. **Vs best** is the difference from the best score at the same depth, not a verdict on how you played.
 3. Under **Explore this line**, press **Next** to see a candidate, the predicted reply, and your follow-up. Click **Original board** to compare a different move from the same position. These are possible continuations, not guaranteed replies or queued premoves.
 
+Try the [two-position castling exercise](docs/CASTLING-LAB.md): the pieces look identical, but only one position allows the king and rook to castle.
+
 ## See it in action
 
 ![ChessLens showing a local practice position, numbered candidate arrows, and Stockfish evaluations](docs/media/ranked-moves.png)
