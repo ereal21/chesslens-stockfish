@@ -8,7 +8,7 @@ const pinned = {
   chessjs: ['sha512','BBJgrrtKQOzFLonR0l+k64A98NLemPwNsCskwb+29bRwobUa4iTm51E1kwGPbWXAcfdDa18nad6vpPPKPWarqw==','base64']
 };
 const projectFiles = ['package.json','README.md','LICENSE','THIRD_PARTY_NOTICES.md',
-  ...['engine.js','index.html','main.js','position.js','pgn.js','pgn-worker.js','preload.js','recognition.js','renderer.js','styles.css'].map(n=>'src/'+n),
+  ...['engine.js','game-review.js','review-explain.js','review-practice.js','review-tools-worker.js','game-report-ui.js','index.html','main.js','position.js','pgn.js','pgn-worker.js','preload.js','recognition.js','renderer.js','styles.css'].map(n=>'src/'+n),
   ...['w','b'].flatMap(c=>Array.from('kqrbnp',p=>'assets/diagram/'+c+p+'.svg'))];
 const run=(exe,args)=>execFileSync(exe,args,{windowsHide:true,maxBuffer:16*1024*1024});
 const members=(archive)=>run('tar.exe',['-tf',archive]).toString().split(/\r?\n/).filter(n=>n&&!n.endsWith('/'));

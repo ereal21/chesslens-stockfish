@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0 | 2026-12-27
+
+- Import a PGN and review its entire main line locally. Jump to the recorded board from a clickable evaluation graph, move list, or up to three turning points. Compare recorded moves against Stockfish's choices and legal hypothetical continuations.
+- Inspect per-side grades, explicit unscored moves, and board-derived explanations. A mating line stays distinct from a pawn score. Different-depth or otherwise unreliable comparisons are not presented as measured losses.
+- Choose a bounded quick or deeper search; keep completed rows after a cancellation or time limit. Closing or replacing a study cancels its review and discards stale updates.
+- Retry reviewed turning points on an answer-hidden board; type SAN/coordinates or choose two squares. Reveal the reference line on demand. Preview, copy or save a local Markdown report without PGN headers or comments.
+- Paste a FEN for local position notes. Try the [two-check teaching example](docs/GAME-ANALYSIS.md). Existing one-click study-only installation does not require capture, a cloud account or an API key.
+
 ## v1.1.0 | 2026-12-27
 
 - On Windows x64, double-click **Start ChessLens.cmd** in the extracted ZIP to set up and launch using a project-local, checksum-pinned Node.js runtime. No separate Node/npm installation required.

@@ -27,6 +27,7 @@ jobs:
       - run: npm run doctor
       - run: node scripts/fen-only-ui-test.js
       - run: node scripts/pgn-ui-test.js
+      - run: node scripts/game-review-ui-test.js
       - run: npm run setup
       - run: npm run doctor -- --require-capture
       - run: npm test

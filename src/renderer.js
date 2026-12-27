@@ -19,7 +19,8 @@ function saveSettings() {
 }
 let study = null, gamePly = 0, fileRead = 0, importing = false;
 function updateStudyControls() {
-  $('pgnOpen').disabled = !!(state.live || state.busy || importing);
+  $('pgnOpen').disabled = $('emptyImport').disabled = !!(state.live || state.busy || importing);
+  $('emptyFen').disabled = !!(state.live || state.busy || study);
   if (!study) return;
   for (const id of ['captureButton','liveButton','selectBoardButton','testPositionButton','turnSelect','epSquare','loadFenButton','whiteButton','blackButton']) $(id).disabled = true;
   $('fenInput').readOnly = true;
@@ -228,6 +229,7 @@ function drawArrows() {
   }
 }
 function renderBoard() {
+  window.gameReport?.refreshPosition(state, activeStep());
   const step = activeStep(), diagram = step ? squaresForPreview(step.fen) : null;
   const pieces = diagram || state.squares;
   const grid = document.createDocumentFragment();
@@ -786,6 +788,7 @@ $('clearButton').addEventListener('click', () => {
 async function loadAndAnalyze(fen, source = 'fen') {
   if (study) return;
   const position = await api.loadFen(fen);
+  window.gameReport?.position(position.fen, position.notes);
   state.moves = [];
   state.castleBackup = null; state.captureReview = false; state.squares = position.squares; state.previousFen = position.fen; state.source = source; state.uncertain = [];
   showCapture(false); $('showCaptureButton').hidden = true;
@@ -797,13 +800,14 @@ $('testPositionButton').addEventListener('click', () => work(() => loadAndAnalyz
 function gamePosition() { return gamePly ? study.moves[gamePly-1].fen : study.startFen; }
 function formatGameMove(move) { return move.moveNumber + (move.color === 'w' ? '. ' : '... ') + move.san; }
 function forgetGame() {
-  study = null; gamePly = 0;
+  if (study) api.closeStudy(study.studyId).catch(()=>{});
+  study = null; gamePly = 0; window.gameReport?.reset(null);
   $('pgnStudy').hidden = true; $('pgnJump').replaceChildren(); $('pgnStatus').textContent = '';
   $('fenInput').readOnly = false;
 }
 function showGamePly(index) {
   if (!study || !Number.isInteger(index) || index < 0 || index > study.moves.length) return;
-  gamePly = index;
+  gamePly = index; window.gameReport?.select(index);
   // A new game position always supersedes any pending or previewed engine line.
   if (state.busy) api.cancel().catch(()=>{});
   invalidateResult();
@@ -819,7 +823,7 @@ function showGamePly(index) {
   renderBoard(); setBusy(state.busy); status('Game review. Navigate the played moves or analyze this position.');
 }
 function openGame(parsed) {
-  study = parsed;
+  study = parsed; window.gameReport?.reset(parsed);
   const options = document.createDocumentFragment();
   for (let i=0;i<=parsed.moves.length;i++) {
     const opt = document.createElement('option'); opt.value = i;
@@ -829,15 +833,20 @@ function openGame(parsed) {
   $('pgnJump').replaceChildren(options); $('pgnStudy').hidden = false;
   showGamePly(0); $('pgnJump').focus();
 }
+$('emptyImport').addEventListener('click', () => $('pgnOpen').click());
+$('emptyFen').addEventListener('click', () => {
+  if (state.live || state.busy || study) return;
+  $('positionDetails').open = true; $('fenInput').focus(); $('fenInput').select();
+});
 $('pgnOpen').addEventListener('click', () => {
   if (state.live || state.busy || importing) return;
-  $('pgnError').textContent = ''; $('pgnDialog').showModal(); $('pgnInput').focus();
+  resetPgnDialog(); $('pgnDialog').showModal(); $('pgnInput').focus();
 });
 function resetPgnDialog() {
   fileRead++; $('pgnInput').value = ''; $('pgnFile').value = ''; $('pgnError').textContent = '';
   $('pgnImport').disabled = false; $('pgnFile').disabled = false; $('pgnInput').disabled = false;
 }
-$('pgnDialog').addEventListener('close', resetPgnDialog);
+$('pgnDialog').addEventListener('close', () => { if (!$('pgnDialog').open) resetPgnDialog(); });
 $('pgnCancel').addEventListener('click', () => $('pgnDialog').close());
 $('pgnFile').addEventListener('change', async () => {
   const file = $('pgnFile').files[0], read = ++fileRead;
@@ -861,7 +870,11 @@ $('pgnImport').addEventListener('click', async () => {
     if (text.length > 262144 || new TextEncoder().encode(text).length > 262144) throw new Error('Choose a PGN of 256 KiB or less.');
     const parsed = await api.importPgn(text);
     if (read !== fileRead || !$('pgnDialog').open) return;
+    // Commit the accepted result as one renderer action; a modal closed while
+    // parsing must never displace the active main-process study.
+    const activation = api.activateStudy(parsed.studyId);
     $('pgnDialog').close(); openGame(parsed);
+    try { await activation; } catch (error) { if (study?.studyId === parsed.studyId) status(error.message, 'error'); }
   } catch (error) {
     if (read === fileRead && $('pgnDialog').open) $('pgnError').textContent = error.message;
   } finally {

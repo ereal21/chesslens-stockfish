@@ -1,8 +1,8 @@
 # ChessLens
 
-**Compare a move with its alternatives, then play through Stockfish’s reply.** ChessLens is a Windows desktop study tool. Review a completed game (PGN), start from a saved position (FEN), or select a board in a finished-game replay. Analysis happens on your PC. There are no accounts, API keys, or usage fees.
+**Find the move that changed your game, then see what you could have played instead.** ChessLens is a Windows desktop study tool. Review a completed game (PGN), start from a saved position (FEN), or select a board in a finished-game replay. Analysis happens on your PC. There are no accounts, API keys, or usage fees.
 
-**[Download for Windows x64 (ZIP)](https://github.com/ereal21/chesslens-stockfish/releases/download/v1.1.0/ChessLens-v1.1.0-Windows-source.zip)** | [Release notes](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.1.0) · [Installation](#installation) · [Guide](docs/GUIDE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
+**[Download for Windows x64 (ZIP)](https://github.com/ereal21/chesslens-stockfish/releases/download/v1.2.0/ChessLens-v1.2.0-Windows-source.zip)** | [Release notes](https://github.com/ereal21/chesslens-stockfish/releases/tag/v1.2.0) · [Installation](#installation) · [Guide](docs/GUIDE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 ## A first study session
 
@@ -14,9 +14,22 @@ Try the [two-position castling exercise](docs/CASTLING-LAB.md): the pieces look 
 
 ## Review a completed game (PGN)
 
-Choose **Import PGN**, paste one game or choose a local UTF-8 file, then **Review game**. Use **Previous**, **Next**, or the move dropdown to step through the recorded game. Click **Analyze board** only where you want to compare alternatives. The engine's **Original board** returns to the selected game ply. **Close study** keeps its position as a standalone FEN.
+Choose **Import PGN**, paste one game or choose a local UTF-8 file, then **Review game**. Use **Previous**, **Next**, or the move dropdown to step through the recorded game. Choose **Review whole game** for a local move-by-move report, or **Analyze board** to explore one position. The engine's **Original board** returns to the selected game ply. **Close study** keeps its position as a standalone FEN.
+
+### Find your turning point
+
+Try the [two-check puzzle](docs/GAME-ANALYSIS.md) with [missed-mate.pgn](examples/missed-mate.pgn). White can give two different queen checks. One ends the game; the other loses the queen and draws. Can you tell which before opening the report?
+
+- **Jump to a move** by clicking its point on the evaluation graph or selecting a row. The board shows the position actually played.
+- **Compare the two lines**: see the recorded move, the engine choice, possible replies, and notes verified against the legal position. Graph values are from White’s perspective; the side-by-side comparison is from the mover’s.
+- **Find what to practice**: per-side counts include unscored moves. **Next turning point** visits up to three large swings. Mate is not converted into centipawns.
+- **Practice turning points** hides the report and shows the position *before* the move. Try a move in chess notation or by choosing two squares. Reveal the reference line when you want it. Other legal moves aren’t assumed bad just because Stockfish preferred a different move.
+- **Export review** previews a Markdown report before you copy it or save it to a file. Names, file paths and PGN comments aren’t included, but the chess moves still are.
+- Choose **Quick** or **Deeper**. Cancel a long review without losing finished rows, or restart. One pasted FEN gives you **Position notes**, including material, check and legal moves, without inventing a game history.
 
 Try the [five-ply walkthrough](docs/PGN-STUDY.md) with the [synthetic example PGN](examples/quiet-rook.pgn). No screen capture is required. Only the main line is replayed; headers, annotations and variations are not displayed or saved. Supports standard chess, one game, up to 256 KiB and 1,024 half-moves.
+
+![A local ChessLens game report showing how White missed mate in one, with a drawn recorded line and a winning alternative](docs/media/game-report.png)
 
 ## See it in action
 
@@ -28,7 +41,7 @@ Try the [five-ply walkthrough](docs/PGN-STUDY.md) with the [synthetic example PG
 
 **Windows 10/11, x64 Intel or AMD. No global Node.js installation or admin rights required.**
 
-1. [Download the Windows source ZIP](https://github.com/ereal21/chesslens-stockfish/releases/download/v1.1.0/ChessLens-v1.1.0-Windows-source.zip).
+1. [Download the Windows source ZIP](https://github.com/ereal21/chesslens-stockfish/releases/download/v1.2.0/ChessLens-v1.2.0-Windows-source.zip).
 2. In File Explorer, right-click the ZIP, choose **Extract All**, and open the extracted folder.
 3. Double-click **Start ChessLens.cmd**. The first run downloads and verifies a project-local Node runtime, installs locked dependencies, and sets up the engine. Keep the window open until the app starts. Later, use the same launcher from the same folder.
 
@@ -41,7 +54,7 @@ Internet is required for the initial downloads; PGN review and analysis run loca
 For developers with Node.js 24 LTS and npm already installed (minimum Node 22.12), the manual workflow is:
 
 ```powershell
-git clone --branch v1.1.0 https://github.com/ereal21/chesslens-stockfish.git
+git clone --branch v1.2.0 https://github.com/ereal21/chesslens-stockfish.git
 cd chesslens-stockfish
 npm.cmd ci
 npm.cmd run setup

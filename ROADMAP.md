@@ -19,6 +19,14 @@ The offline installation doctor now distinguishes FEN-only and capture readiness
 
 Single-game mainline PGN review is available for standard chess, including custom starting positions. See the [walkthrough](docs/PGN-STUDY.md). Multi-game collections and study variations remain out of scope.
 
+### Shipped: v1.2.0 game reports
+
+The [local game report](docs/GAME-ANALYSIS.md) compares recorded moves to legal alternatives, marks turning points, and gives board-grounded move notes. The next useful evidence is feedback on where a comparison is hard to understand, especially a mate score or a position the engine could not grade. A tiny composed PGN is enough.
+
+### Next study experiment: compare your own candidate
+
+First validate a single selected legal candidate against the recorded and engine moves without implying it is the only correct answer. A future study notebook would need a clear local storage, export and deletion model before adding persistent notes.
+
 ## Where to start helping
 
 - Send the smallest **FEN**, move sequence, or synthetic board that reproduces a tracking problem. Avoid real usernames and whole-screen screenshots.

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="recognition.js"></script>
   <script defer src="renderer.js"></script>
+  <script defer src="game-report-ui.js"></script>
 </head>
 <body>
   <main>
@@ -28,7 +29,7 @@
           <div id="board" class="board" aria-label="Detected chess position"></div>
           <svg id="moveArrow" viewBox="0 0 800 800" aria-hidden="true"></svg>
           <canvas id="capturedBoard" aria-label="Original captured board" hidden></canvas>
-          <div id="boardEmpty" class="board-empty"><strong>Select a chessboard</strong><p>Click Capture, then drag around all 64 squares.</p><button class="secondary" id="testPositionButton">Try a sample position</button></div>
+          <div id="boardEmpty" class="board-empty"><strong>What would you like to study?</strong><p>Import a finished game or paste one position.</p><div class="study-entry"><button id="emptyImport" class="primary" type="button">Import PGN</button><button id="emptyFen" class="secondary" type="button">Paste FEN</button></div><button class="text-button" id="testPositionButton">Try a sample position</button></div>
         </div>
         <div class="board-footer"><span id="boardStatus"></span><button id="showCaptureButton" class="text-button" aria-pressed="false" hidden>Show capture</button><button id="clearButton" class="text-button">Reset</button></div>
         <div id="history" hidden></div>
@@ -37,6 +38,7 @@
           <label for="pgnJump">Recorded game position</label>
           <select id="pgnJump"></select>
           <div class="pgn-controls" role="group" aria-label="Recorded game navigation"><button id="pgnStart" type="button">Start</button><button id="pgnPrevious" type="button">Previous</button><button id="pgnNext" type="button">Next</button><button id="pgnEnd" type="button">End</button></div>
+          <a class="report-link" href="#gameReviewPanel">Go to whole-game report ↓</a>
           <p id="pgnStatus" role="status" aria-live="polite"></p>
         </section>
       </section>
@@ -62,6 +64,7 @@
           </div>
           <button id="analyzeButton" class="secondary" disabled>Analyze board</button>
         </section>
+        <section id="fenNotes" class="fen-notes" aria-label="Position notes" hidden></section>
         <details id="positionDetails"><summary>Settings &amp; position <span>⌄</span></summary>
             <div class="detail-row"><div><label for="displaySelect">Screen</label><select id="displaySelect"></select></div><div><label for="orientation">Bottom of board</label><select id="orientation"><option value="w">White</option><option value="b">Black</option></select></div></div>
             <div class="detail-row"><div><label for="turnSelect">Side to move</label><select id="turnSelect"><option value="w">White</option><option value="b">Black</option></select></div><div><label for="thinkTime">Think time</label><select id="thinkTime"><option value="100">0.1 s · instant</option><option value="250">0.25 s · fast</option><option value="500" selected>0.5 s · balanced</option><option value="1000">1 second</option><option value="2500">2.5 seconds</option><option value="5000">5 seconds</option><option value="10000">10 seconds</option></select></div></div>
@@ -74,6 +77,26 @@
           </details>
       </aside>
     </div>
+    <section id="gameReviewPanel" class="report-panel" aria-labelledby="reportTitle" hidden>
+      <p class="report-kicker">STUDY LAB / GAME REPORT</p>
+      <h2 id="reportTitle">Where did the game change?</h2>
+      <p class="report-intro">Compare what was played with a local Stockfish search. Select any reviewed move to revisit the board.</p>
+      <div class="report-tools"><label>Search <select id="gameReviewMode"><option value="quick">Quick · depth 9</option><option value="deep">Deeper · depth 13</option></select></label>
+        <button id="gameReviewStart" class="primary" type="button">Review whole game</button>
+        <button id="gameReviewCancel" type="button" disabled>Cancel review</button></div>
+      <progress id="gameReviewProgress" value="0" max="1" aria-label="Game review progress"></progress>
+      <p id="gameReviewStatus" role="status"></p><div id="gameReviewSummary" aria-label="Review counts per side"></div>
+      <div id="gameReviewResults" hidden><h3>Evaluation trend</h3>
+        <p class="report-caption">Stockfish’s score for each recorded move, from White’s perspective. Above the middle favors White. Pawn units are clipped at ±5; mate scores sit at the outer edges. Gaps are unscored.</p>
+        <svg id="gameReviewChart" viewBox="0 0 640 112" preserveAspectRatio="none" role="img" aria-label="Evaluation for each recorded move; select a move below for exact values"></svg>
+        <div class="report-tools"><h3>Move report</h3><label>Show <select id="gameReviewFilter"><option value="all">All moves</option><option value="turn">Turning points</option><option value="unscored">Unscored</option></select></label>
+        <button id="gameReviewNext" type="button" disabled>Next turning point</button>
+        <button id="practiceStart" type="button" disabled>Practice turning points</button>
+        <button id="exportReview" type="button" disabled>Export review</button></div>
+        <p class="report-caption">Grades are rough search comparisons, not accuracy percentages. Up to three turning points are highlighted. Select a row to inspect both lines.</p>
+        <div class="report-split"><div id="gameReviewRows" aria-label="Reviewed moves"></div><section id="gameReviewDetail" aria-label="Selected move analysis"></section></div>
+      </div>
+    </section>
     <footer><div id="status" role="status" aria-live="polite"><i></i><span id="statusText"></span></div><span class="engine">Stockfish 19 · Local</span></footer>
   </main>
   <dialog id="pgnDialog" class="pgn-dialog" aria-labelledby="pgnHeading">
@@ -90,5 +113,18 @@
     <div class="selection-footer"><span id="selectionInfo">Drag a square around the board · Esc to cancel</span><div><button id="cancelSelection" class="secondary small">Cancel</button><button id="confirmSelection" class="primary small" disabled>Use this board</button></div></div>
   </dialog>
   <dialog id="pieceDialog" class="piece-dialog"><h2 id="pieceHeading">Correct square</h2><div id="piecePalette" class="piece-palette"></div><button id="emptySquareButton" class="secondary">Empty square</button><button id="closePieceDialog" class="text-button">Cancel</button></dialog>
+  <dialog id="practiceDialog" aria-labelledby="practiceTitle">
+    <p class="report-kicker">STUDY LAB / RETRY</p><h2 id="practiceTitle">Practice turning points</h2>
+    <div class="report-tools"><label>Practice as <select id="practiceSide"><option value="both">Both sides</option><option value="w">White</option><option value="b">Black</option></select></label><span id="practiceCount"></span></div>
+    <p id="practicePrompt"></p><div id="practiceBoard" class="board" aria-label="Position before the recorded move"></div>
+    <label for="practiceAnswer">Your move (SAN or coordinates)</label>
+    <div class="report-tools"><input id="practiceAnswer" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="e.g. Nf3 or g1f3"><button id="practiceCheck" type="button" class="primary">Check move</button></div>
+    <p id="practiceStatus" role="status"></p><p id="practiceSolution" hidden></p>
+    <div class="report-tools"><button id="practiceReveal" type="button">Reveal engine line</button><button id="practiceNext" type="button">Next position</button><button id="practiceClose" type="button">Done</button></div>
+  </dialog>
+  <dialog id="exportDialog" aria-labelledby="exportTitle"><p class="report-kicker">STUDY LAB / NOTES</p>
+    <h2 id="exportTitle">Export your review</h2><p>No names, headers, comments or file paths. The report still contains chess moves; read it before sharing.</p>
+    <label for="reviewExportText">Markdown preview</label><textarea id="reviewExportText" readonly rows="13" spellcheck="false"></textarea>
+    <div class="report-tools"><button id="copyExport" class="primary" type="button">Copy Markdown</button><button id="saveExport" type="button">Save .md…</button><button id="closeExport" type="button">Done</button></div><p role="status" id="exportStatus"></p></dialog>
 </body>
 </html>

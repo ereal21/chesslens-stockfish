@@ -36,7 +36,7 @@ else {
   });
 }
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => { quitting = true; shutdown(); });
+app.on('before-quit', () => { quitting = true; abortReport(); clearReportWork(); shutdown(); });
 
 function handle(name, fn) {
   ipcMain.handle(name, async (event, ...args) => {
@@ -162,6 +162,93 @@ handle('capture', async (displayId, region, live = false) => {
 });
 
 // Parse bounded local text off the main thread; never read paths from renderer IPC.
+let studySequence = 0, pendingStudy = null, activeStudy = null, reviewJob = null;
+function abortReport() { reviewJob?.controller.abort(); }
+handle('activate-study', id => {
+  if (!pendingStudy || pendingStudy.id !== id) throw new Error('Import the PGN again before reviewing.');
+  abortReport(); clearReportWork(); activeStudy = pendingStudy; pendingStudy = null;
+  return true;
+});
+handle('close-study', id => {
+  if (activeStudy && activeStudy.id === id) { abortReport(); clearReportWork(); activeStudy = null; }
+});
+handle('cancel-game-review', key => {
+  if (key?.id === reviewJob?.id && key?.run === reviewJob?.run) abortReport();
+});
+function getReview(id) {
+  if (!activeStudy || activeStudy.id!==id || !activeStudy.report?.rows?.length || watchRegion) throw new Error('Review an imported game first.');
+  return activeStudy.report;
+}
+function reviewAsset(report, key) {
+  if(Object.hasOwn(report,key))return Promise.resolve(report[key]);
+  report.builds ||= new Map();
+  if(report.builds.has(key))return report.builds.get(key).promise;
+  // A 1,024-ply report can require thousands of legal-move validations.
+  // Never do that work synchronously on the Electron main thread.
+  const { Worker }=require('node:worker_threads');
+  const worker=new Worker(path.join(__dirname,'review-tools-worker.js'),{
+    workerData:{key,rows:report.rows,total:report.total,status:report.status}
+  });
+  const promise=new Promise((resolve,reject)=>{
+    const deadline=setTimeout(()=>worker.terminate().catch(()=>{}),60_000);
+    const cleanup=()=>{clearTimeout(deadline);report.builds.delete(key);};
+    let received=false;
+    worker.once('message',result=>{received=true;cleanup();
+      if(activeStudy?.report!==report)reject(new Error('This review was closed.'));
+      else if(!result.ok)reject(new Error('Could not prepare study notes. Try a shorter game.'));
+      else{report[key]=result.value;resolve(result.value);}
+    });
+    worker.once('error',()=>{cleanup();reject(new Error('Unable to prepare study notes.'));});
+    worker.once('exit',()=>{if(!received){cleanup();reject(new Error('Study preparation ended.'));}});
+  });
+  report.builds.set(key,{worker,promise});return promise;
+}
+function clearReportWork() {
+  for(const entry of activeStudy?.report?.builds?.values()||[])entry.worker.terminate().catch(()=>{});
+}
+handle('practice-positions', async id => {
+  const values=await reviewAsset(getReview(id),'drills');
+  return values.map(({ply,positionFen,prompt,color,moveNumber})=>({ply,positionFen,prompt,color,moveNumber}));
+});
+handle('practice-response', req => {
+  const report=getReview(req?.id), drill=report.drills?.find(d=>d.ply===req?.ply);
+  if(!drill)throw new Error('Choose a practice position from this report.');
+  if(req.action==='reveal')return drill.solution;
+  if(req.action!=='check' || typeof req.input!=='string' || req.input.length>24)throw new Error('Enter one move in SAN or coordinate notation.');
+  return require('./review-practice').assessDrill(drill,req.input.trim());
+});
+function getReportText(id) {
+  return reviewAsset(getReview(id),'markdown');
+}
+handle('report-text', id => getReportText(id));
+handle('copy-report', async id => { require('electron').clipboard.writeText(await getReportText(id)); return true; });
+handle('save-report', async id => {
+  const text=await getReportText(id);
+  const choice=await require('electron').dialog.showSaveDialog(window,{title:'Save local game report',defaultPath:'ChessLens-game-report.md',
+    filters:[{name:'Markdown report',extensions:['md']}]});
+  if(choice.canceled || !choice.filePath)return false;
+  await require('node:fs/promises').writeFile(choice.filePath,text,'utf8');
+  return true;
+});
+handle('review-game', async key => {
+  if (!activeStudy || key?.id !== activeStudy.id || !Number.isSafeInteger(key?.run) ||
+      !['quick','deep'].includes(key?.mode) || watchRegion) throw new Error('Open an offline PGN study to run a game review.');
+  if (reviewJob && !reviewJob.controller.signal.aborted) throw new Error('A game review is already running.');
+  const { reviewGame } = require('./game-review');
+  const { summarizeReview, explainMove } = require('./review-explain');
+  const { id, run, mode } = key, controller = new AbortController(), job = {id,run,controller};
+  const game = activeStudy.game; clearReportWork(); activeStudy.report = null;
+  reviewJob = job;
+  try {
+    const report = await reviewGame(root, game, { mode, signal:controller.signal, onProgress: p => {
+      if (reviewJob !== job || activeStudy?.id !== id || !window || window.isDestroyed()) return;
+      const row = p.row ? {...p.row, explanation:explainMove(p.row)} : null;
+      window.webContents.send('game-review-progress',{id,run,completed:p.completed,total:p.total,row});
+    }});
+    if (activeStudy?.id===id && reviewJob===job) activeStudy.report=report;
+    return { status:report.status, completed:report.completed, total:report.total, summary:summarizeReview(report.rows) };
+  } finally { if (reviewJob === job) reviewJob = null; }
+});
 let parsingGame = false;
 handle('import-pgn', async text => {
   const { MAX_PGN_BYTES } = require('./pgn');
@@ -169,7 +256,7 @@ handle('import-pgn', async text => {
   if (parsingGame) throw new Error('Another PGN is being read. Try again in a moment.');
   parsingGame = true;
   try {
-    return await new Promise((resolve, reject) => {
+    const game = await new Promise((resolve, reject) => {
       const { Worker } = require('node:worker_threads');
       const worker = new Worker(path.join(__dirname, 'pgn-worker.js'), { workerData:text });
       const timer = setTimeout(() => { reject(new Error('PGN took too long to read. Try a shorter main line.')); worker.terminate().catch(()=>{}); }, 15000);
@@ -177,6 +264,9 @@ handle('import-pgn', async text => {
       worker.once('error', () => { clearTimeout(timer); reject(new Error('PGN could not be read.')); });
       worker.once('exit', () => { clearTimeout(timer); reject(new Error('PGN reader stopped before finishing.')); });
     });
+    const id = ++studySequence;
+    pendingStudy = {id,game};
+    return {...game, studyId:id};
   } finally { parsingGame = false; }
 });
 handle('position', payload => resolvePosition(payload));
@@ -185,7 +275,7 @@ handle('load-fen', fen => {
   const board = validatePosition(fen.trim());
   const squares = {};
   for (const row of board.board()) for (const p of row) if (p) squares[p.square] = p.color + p.type;
-  return { fen: board.fen(), squares, turn: board.turn() };
+  return { fen: board.fen(), squares, turn: board.turn(), notes:require('./review-explain').explainPosition(board.fen()) };
 });
 handle('cancel', () => {
   revision++;

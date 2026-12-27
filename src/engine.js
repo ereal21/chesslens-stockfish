@@ -56,6 +56,13 @@ function finish(job, bestmove, ponder) {
   if (!moveToken.test(bestmove)) return { bestmove, candidates: [] };
   const sets = [...job.rounds.entries()].sort(([a],[b]) => b-a)
     .flatMap(([, round]) => [round.current, round.previous].filter(Boolean));
+  // Review grades may use only one complete, unbounded, same-depth round;
+  // never backfill a missing root from an older or truncated iteration.
+  if (job.exactRound) {
+    const chosen = sets.find(set => isComplete(set, job.count) && set.get(1)?.bestmove === bestmove);
+    const candidates = chosen ? Array.from({ length: job.count }, (_, i) => chosen.get(i + 1)) : [];
+    return { bestmove, candidates };
+  }
   const matching = sets.filter(set => set.get(1)?.bestmove === bestmove);
   const chosen = matching.find(set => isComplete(set, job.count)) || matching[0];
   const fallback = sets.find(set => isComplete(set, job.count)) || sets.find(set => set.size >= 2);
@@ -86,7 +93,7 @@ function finish(job, bestmove, ponder) {
 
 // A session accepts a duplex UCI subprocess. Separating I/O from spawning lets
 // the same Windows protocol run in tests, including a split/late readyok.
-function createUciSession(root, engine) {
+function createUciSession(root, engine, settings = {}) {
   let buffer = '', stderr = '', closed = false, job = null, readyResolve, readyReject;
   let generation = 0, multiPV = null;
   const ready = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
@@ -108,8 +115,8 @@ function createUciSession(root, engine) {
     while ((end = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, end).trim(); buffer = buffer.slice(end + 1);
       if (line === 'uciok') {
-        send('setoption name Threads value ' + Math.max(1, Math.min(8, os.availableParallelism() - 1)));
-        send('setoption name Hash value 128');
+        send('setoption name Threads value ' + boundedInt(settings.threads, Math.max(1, Math.min(8, os.availableParallelism() - 1)), 1, 8));
+        send('setoption name Hash value ' + boundedInt(settings.hashMB, 128, 16, 128));
         send('ucinewgame'); send('isready');
       } else if (line === 'readyok') { clearTimeout(startupTimer); readyResolve(); }
       else if (job && /^info\s/.test(line)) {
@@ -129,8 +136,16 @@ function createUciSession(root, engine) {
       generation++;
       if (job && !job.stopping) { job.stopping = true; send('stop'); }
     },
-    async search(fen, milliseconds, requestedCount) {
+    async search(fen, milliseconds, requestedCount, limits = {}) {
       if (typeof fen !== 'string' || /[\r\n]/.test(fen)) throw new Error('Expected a single-line FEN.');
+      const validMoves = (a, max) => Array.isArray(a) && a.length <= max &&
+        a.every(m => typeof m === 'string' && moveToken.test(m));
+      const { history = [], rootMoves = [], depth, exactRound = false } = limits;
+      if (!validMoves(history, 1024) || !validMoves(rootMoves, 12) ||
+          new Set(rootMoves).size !== rootMoves.length ||
+          (depth !== undefined && (!Number.isInteger(depth) || depth < 1 || depth > 30))) {
+        throw new Error('Invalid bounded engine search.');
+      }
       const current = generation;
       await ready;
       if (closed) throw new Error('Stockfish is unavailable.');
@@ -139,10 +154,12 @@ function createUciSession(root, engine) {
       return new Promise((resolve, reject) => {
         const duration = boundedInt(milliseconds, 500, 100, 15000);
         const count = boundedInt(requestedCount, 3, 1, 12);
-        job = { resolve, reject, count, rounds: new Map(), stopping: false,
+        job = { resolve, reject, count, exactRound, rounds: new Map(), stopping: false,
           timer: setTimeout(() => fail(new Error('Stockfish search timed out.')), duration + 10000) };
         if (multiPV !== count) { send('setoption name MultiPV value ' + count); multiPV = count; }
-        send('position fen ' + fen); send('go movetime ' + duration);
+        send('position fen ' + fen + (history.length ? ' moves ' + history.join(' ') : ''));
+        send('go movetime ' + duration + (depth ? ' depth ' + depth : '') +
+          (rootMoves.length ? ' searchmoves ' + rootMoves.join(' ') : ''));
       });
     }
   };

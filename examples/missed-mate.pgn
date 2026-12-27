@@ -1,0 +1,6 @@
+[Event "The unguarded check: a composed study"]
+[SetUp "1"]
+[FEN "7k/8/5KQ1/8/8/8/8/8 w - - 0 1"]
+[Result "1/2-1/2"]
+
+1. Qg8+ Kxg8 1/2-1/2

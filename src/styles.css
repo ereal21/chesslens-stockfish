@@ -1,3 +1,49 @@
+
+.study-entry { display:flex; flex-wrap:wrap; gap:7px; justify-content:center; }
+#practiceDialog,#exportDialog { width:min(94vw,560px); max-height:93vh; overflow-y:auto; }
+#practiceDialog::backdrop { background:#0b100d; }
+#practiceBoard { width:min(100%,40vh,330px); height:auto; aspect-ratio:1; margin:9px auto; }
+#practiceBoard .square { cursor:pointer; }
+#practicePrompt,#practiceStatus,#practiceSolution,#exportDialog p { margin:7px 0; line-height:1.4; }
+#practiceAnswer { min-width:90px; flex:1; }
+#practiceSolution { background:#26382c; padding:9px; border-radius:7px; }
+#reviewExportText { width:100%; overflow-wrap:break-word; font:12px/1.45 Consolas,monospace; }
+
+.report-panel,.fen-notes { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:20px; margin:4px 0 18px; }
+.report-panel[hidden],.fen-notes[hidden],.report-move[hidden],#gameReviewResults[hidden] { display:none; }
+.report-panel h2 { font-size:clamp(20px,3vw,27px); letter-spacing:-.7px; }
+.report-panel h3,.fen-notes h3 { margin:14px 0 7px; font-size:15px; }
+.report-panel h4 { margin:14px 0 3px; font-size:12px; }
+.report-kicker { color:var(--accent); margin:0 0 6px; font-weight:700; font-size:10px; letter-spacing:1.6px; }
+.report-intro,.report-caption,.fen-notes p,.report-side p { color:var(--muted); line-height:1.5; }
+.report-caption { font-size:12px; margin:0 0 8px; }
+.report-tools { display:flex; flex-wrap:wrap; align-items:center; gap:9px; margin:12px 0 7px; }
+.report-tools label { display:inline-flex; align-items:center; gap:6px; }
+.report-tools h3 { margin:0 auto 0 0; }
+#gameReviewProgress { width:100%; height:7px; accent-color:var(--accent); }
+#gameReviewStatus { margin:5px 0 10px; color:var(--muted); }
+#gameReviewSummary { display:flex; flex-wrap:wrap; gap:8px; }
+.report-side { flex:1 1 200px; border-left:2px solid #769b7c; padding:4px 9px; }
+.report-side p { font-size:12px; }
+#gameReviewChart { width:100%; height:100px; background:#141c17; border-radius:8px; cursor:crosshair; }
+.report-axis { stroke:#59665f; stroke-dasharray:4 4; }
+.report-marker { stroke:#c8b3ff; }
+.report-trend { fill:none; stroke:#b9ed91; stroke-width:2; stroke-linejoin:round; }
+.report-dot { fill:#b9ed91; }
+.report-split { display:grid; grid-template-columns:minmax(180px,.9fr) minmax(0,1.3fr); gap:12px; }
+#gameReviewRows { max-height:350px; overflow:auto; min-width:0; }
+.report-move { display:grid; grid-template-columns:minmax(45px,1fr) minmax(65px,1fr) auto; gap:4px; width:100%; text-align:left; margin-bottom:3px; padding:6px 8px; border-radius:5px; font-size:12px; }
+.report-move[aria-current] { outline:1px solid var(--accent); outline-offset:-1px; background:#30432e; }
+.report-grade { color:#baccbc; }.report-score { font-variant-numeric:tabular-nums; }
+.report-move[data-quality=blunder] .report-grade,.report-move[data-quality=allowed-mate] .report-grade,.report-move[data-quality=missed-mate] .report-grade { color:#ffb5a9; }
+.report-move[data-quality=mistake] .report-grade,.report-move[data-quality=inaccuracy] .report-grade { color:#ebcf87; }
+#gameReviewDetail { border:1px solid var(--border); border-radius:10px; padding:12px; min-width:0; }
+#gameReviewDetail h3 { margin-top:4px; } #gameReviewDetail p:not(.report-kicker) { margin-top:6px; line-height:1.45; }
+.report-line { font-family:Consolas,monospace; color:#d5eabf; overflow-wrap:anywhere; }
+.report-comparison { display:grid; grid-template-columns:auto auto; gap:3px 8px; font-size:12px; margin:10px 0; }.report-comparison dd{margin:0;}
+.report-link { color:var(--accent); font-size:12px; }.fen-notes h3 { margin-top:0; }.fen-notes p { margin:5px 0; font-size:13px; }
+@media(max-width:620px){.report-split{grid-template-columns:1fr;} .report-panel{padding:12px;} #gameReviewRows{max-height:180px;}}
+
 :root { color-scheme:dark; --bg:#111613; --panel:#1b221e; --border:#343e37; --text:#edf3ee; --muted:#a3b2a8; --accent:#b9ed91; font:14px 'Segoe UI',sans-serif; }
 * { box-sizing:border-box; }
 body,h1,h2,p { margin:0; }
