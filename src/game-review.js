@@ -51,20 +51,45 @@ function whitePerspective(score, color) {
   return score ? { type: score.type, value: (color === 'w' ? score.value : -score.value) || 0 } : null;
 }
 
+function terminalReason(board) {
+  return board.isCheckmate() ? 'checkmate' : board.isStalemate() ? 'stalemate'
+    : board.isInsufficientMaterial() ? 'insufficient-material' : null;
+}
+
+function isAutomaticDraw(reason) {
+  return reason === 'stalemate' || reason === 'insufficient-material';
+}
+
+function forcedDrawReply(board) {
+  // A single legal opponent reply can prove a draw one ply ahead. Do not
+  // follow a preferred engine PV or treat optional, claimable draws as forced.
+  const replies = board.moves({ verbose:true });
+  if (replies.length !== 1) return null;
+  const reply = replies[0], reason = terminalReason(new Chess(reply.after));
+  return isAutomaticDraw(reason) ? { san:reply.san, reason } : null;
+}
+
 function readCandidate(fen, item) {
   if (!item || !TOKEN.test(item.bestmove) || !Number.isInteger(item.depth) || item.depth < 1 ||
       !copyScore(item.score) || !Array.isArray(item.pv) || item.pv[0] !== item.bestmove) return null;
   const board = new Chess(fen), line = [];
+  let score = copyScore(item.score), forcedReply = null;
   for (const token of item.pv.slice(0, 10)) {
     if (!TOKEN.test(token)) break;
     try {
       const move = board.move({ from: token.slice(0,2), to: token.slice(2,4), promotion: token[4] });
       if (move.lan !== token) break;
       line.push(move.san);
-      if (board.isCheckmate() || board.isStalemate() || board.isInsufficientMaterial()) break;
+      const terminal = terminalReason(board);
+      if (line.length === 1) {
+        forcedReply = terminal ? null : forcedDrawReply(board);
+        if (isAutomaticDraw(terminal) || forcedReply) score = { type:'cp', value:0 };
+        if (forcedReply) { line.push(forcedReply.san); break; }
+      }
+      if (terminal) break;
     } catch { break; }
   }
-  return line.length ? { uci: item.bestmove, san: line[0], score: copyScore(item.score), depth:item.depth, line } : null;
+  return line.length ? { uci:item.bestmove, san:line[0], score, depth:item.depth, line, forcedDrawReply:forcedReply } : null;
 }
 
 async function evaluate(session, plan, startFen, history, row, terminal, active) {
@@ -75,13 +100,14 @@ async function evaluate(session, plan, startFen, history, row, terminal, active)
   let played = null;
   if (suggested) {
     row.bestUci = suggested.uci; row.bestSan = suggested.san; row.bestLine = suggested.line;
+    row.bestForcedDrawReply = suggested.forcedDrawReply;
   }
   if (terminal === 'checkmate') {
     // All mates in one are equally optimal, even when UCI breaks a tie
     // differently. This fact needs no numerical engine approximation.
     const score = { type: 'mate', value: 1 };
     Object.assign(row, { bestUci: row.playedUci, bestSan: row.san, bestLine: [row.san],
-      bestScore: score, playedScore: { ...score }, quality: 'best', comparison: 'on-board-checkmate' });
+      bestScore: score, playedScore: { ...score }, bestForcedDrawReply:null, quality: 'best', comparison: 'on-board-checkmate' });
   } else if (suggested) {
     if (suggested.uci === row.playedUci) {
       played = suggested;
@@ -101,7 +127,7 @@ async function evaluate(session, plan, startFen, history, row, terminal, active)
       suggested = reference;
     }
     const identical = suggested.uci === row.playedUci;
-    const playedScore = terminal ? { type:'cp', value:0 } : played.score;
+    const playedScore = row.playedScore || played.score;
     const bestScore = identical ? playedScore : suggested.score;
     Object.assign(row, { bestScore, playedScore, depth: suggested.depth, bestLine:suggested.line, playedLine:played.line,
       comparison: identical ? 'same-move' : 'same-root-pair', ...assessment(bestScore, playedScore, identical) });
@@ -135,11 +161,13 @@ async function reviewWith(root, game, { mode = 'quick', signal, onProgress } = {
       try { move=board.move(recorded.san, {strict:true}); } catch { throw new Error('Imported move history is invalid.'); }
       const afterFen=board.fen();
       if (afterFen!==recorded.fen || move.color!==recorded.color) throw new Error('Imported move history does not match the game.');
-      const terminal = board.isCheckmate() ? 'checkmate' : board.isStalemate() ? 'stalemate'
-        : board.isInsufficientMaterial() ? 'insufficient-material' : null;
+      const terminal = terminalReason(board);
+      const forcedReply = terminal ? null : forcedDrawReply(board);
+      const playedScore = isAutomaticDraw(terminal) || forcedReply ? { type:'cp',value:0 } : null;
       const row={ply:i+1,moveNumber,color:move.color,san:move.san,playedUci:move.lan,bestUci:null,bestSan:null,
-        bestScore:null,playedScore:null,whiteScore:null,cpLoss:null,quality:'unscored',depth:null,
-        bestLine:[],playedLine:[move.san],beforeFen,afterFen,comparison:'incomplete',terminal};
+        bestScore:null,playedScore,whiteScore:whitePerspective(playedScore,move.color),cpLoss:null,quality:'unscored',depth:null,
+        bestLine:[],playedLine:forcedReply ? [move.san,forcedReply.san] : [move.san],beforeFen,afterFen,comparison:'incomplete',
+        terminal,forcedDrawReply:forcedReply,bestForcedDrawReply:null};
       await evaluate(session,plan,startFen,history,row,terminal,active);
       if (!active()) break;
       rows.push(row); history.push(move.lan);

@@ -127,3 +127,19 @@ test('partial summary counts by mover only, ranks real opportunities, and does n
   assert.deepEqual(s.counts.b,{blunder:1,'allowed-mate':1,mistake:1});
   assert.deepEqual(summarizeReview([]).turningPoints,[]);
 });
+
+test('a sole legal reply to dead material proves a draw independently of engine PV or metadata', () => {
+  const b = new Chess('7k/8/5KQ1/8/8/8/8/8 w - - 0 1');
+  const r = row(b,'Qg8+', {quality:'missed-mate', bestUci:'g6g7', bestSan:'Qg7#', bestScore:mate(1), playedScore:cp(0),
+    cpLoss:null, playedLine:['Qg8+'], bestLine:['Qg7#'], forcedDrawReply:{san:'PRIVATE_ANNOTATION', reason:'not-a-proof'}});
+  const t = content(explainMove(r));
+  assert.match(t, /Kxg8 is the only legal reply/);
+  assert.match(t, /captures the queen on g8/);
+  assert.match(t, /insufficient material for checkmate: a forced draw proved by the board/);
+  assert.match(t, /recorded move instead leads to the draw proved above/);
+  assert.doesNotMatch(t, /did not find a forced mate|A possible reply|PRIVATE_ANNOTATION/);
+  const c = new Chess('7k/8/5KQ1/8/8/8/8/8 w - - 0 1');
+  const notDraw = content(explainMove(row(c,'Qe8+', {forcedDrawReply:{san:'Kh7',reason:'insufficient-material'}})));
+  assert.match(notDraw, /Kh7 is the only legal reply/);
+  assert.doesNotMatch(notDraw, /draw proved by the board/);
+});

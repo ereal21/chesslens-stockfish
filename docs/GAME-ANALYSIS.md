@@ -38,7 +38,7 @@ Now compare **1. Qg7#**, the move White *could* have played. The king on f6 guar
 
 - **Move comparison:** compare what the same player could get from the same starting position. A loss of 100 centipawns is about one pawn of *estimated positional value*, not necessarily a pawn taken from the board. Move grades describe the engine's estimate at its search budget; they are not ratings or win probabilities.
 - **White's evaluation:** the graph uses one point of view throughout. Positive favors White, negative favors Black. For Black, moving the evaluation from +1.0 to +3.0 makes things **worse**, even though the number rises.
-- **Mate is not a pawn score.** In this sample one line wins by force and the recorded move draws. There is no sensible exact number of pawns lost between the two. **M1** is mate in one move. Even if a short search gives Qg8+ a small pawn score, replay the sole reply: Kxg8 leaves only kings. That board fact outweighs the estimate.
+- **Mate is not a pawn score.** In this sample one line wins by force and the recorded move draws. There is no sensible exact number of pawns lost between the two. **M1** means mate in one move. The recorded Qg8+ is a **Forced draw**: Kxg8 is the sole reply and leaves only kings. The **Draw** row for Black shows the position where that result is reached. The proof comes from legal moves, not a shallow score close to zero.
 - **Partial or unscored positions:** cancelling stops further analysis. A missing comparison is not a good move, a mistake or an evaluation of zero. Short searches can miss tactics; check the line on the board.
 
 ### Try a numerical swing

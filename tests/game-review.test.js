@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
+const { Chess } = require('chess.js');
 const { parsePgn } = require('../src/pgn');
 const { createUciSession } = require('../src/engine');
 const { reviewGame, reviewWith, assessment, whitePerspective } = require('../src/game-review');
@@ -128,10 +129,50 @@ test('bundled Stockfish finds a missed mate, stops lines at a bare-kings draw an
   const [miss,draw]=(await reviewGame(root,tutorial)).rows;
   assert.equal(miss.bestSan,'Qg7#'); assert.equal(miss.quality,'missed-mate'); assert.equal(miss.cpLoss,null);
   assert.deepEqual(miss.playedLine,['Qg8+','Kxg8']);
+  assert.deepEqual(miss.forcedDrawReply,{san:'Kxg8',reason:'insufficient-material'});
+  assert.equal(miss.terminal,null); assert.deepEqual(miss.playedScore,cp(0)); assert.deepEqual(miss.whiteScore,cp(0));
+  assert.equal(miss.afterFen,tutorial.moves[0].fen); assert.equal(draw.beforeFen,miss.afterFen);
   assert.equal(draw.terminal,'insufficient-material'); assert.deepEqual(draw.whiteScore,cp(0)); assert.deepEqual(draw.bestLine,['Kxg8']);
   const game=parsePgn('1. f3 e5 2. g4 Qh4# 0-1'), review=await reviewGame(root,game);
   const allow=review.rows[2], finish=review.rows[3];
   assert.equal(allow.quality,'allowed-mate'); assert.equal(allow.cpLoss,null);
   assert.equal(finish.quality,'best'); assert.equal(finish.terminal,'checkmate'); assert.equal(finish.cpLoss,null);
   assert.deepEqual(finish.whiteScore,mate(-1)); assert.equal(finish.bestSan,'Qh4#'); assert.deepEqual(finish.bestLine,['Qh4#']);
+});
+
+test('proved one-reply draw gets zero on both root alternatives, including incomplete reviews', async () => {
+  const fen='7k/8/5KQ1/8/8/8/8/8 w - - 0 1', pgn=san=>parsePgn('[SetUp "1"]\n[FEN "'+fen+'"]\n\n1. '+san+' *');
+  const played=pgn('Qg8+'), playedResult=candidate('g6g8',cp(51)), alternative=candidate('g6g7',mate(1));
+  assert.deepEqual(new Chess(played.moves[0].fen).moves(),['Kxg8']);
+  for (const [responses,label] of [[[result()],'unscored'],[[result(alternative),result(alternative,playedResult)],'missed-mate']]) {
+    const row=(await reviewWith(root,played,{},simulated(responses).create)).rows[0];
+    assert.equal(row.quality,label); assert.equal(row.cpLoss,null); assert.equal(row.terminal,null);
+    assert.deepEqual(row.forcedDrawReply,{san:'Kxg8',reason:'insufficient-material'});
+    assert.deepEqual(row.playedScore,cp(0)); assert.deepEqual(row.whiteScore,cp(0));
+    assert.deepEqual(row.playedLine,['Qg8+','Kxg8']);
+    assert.equal(row.afterFen,played.moves[0].fen); // Proof must not advance imported game history.
+  }
+  const other=pgn('Qe4');
+  const row=(await reviewWith(root,other,{},simulated([
+    result(playedResult),result(playedResult,candidate('g6e4',cp(1)))
+  ]).create)).rows[0];
+  assert.deepEqual(row.bestForcedDrawReply,{san:'Kxg8',reason:'insufficient-material'});
+  assert.deepEqual(row.bestScore,cp(0)); assert.deepEqual(row.bestLine,['Qg8+','Kxg8']);
+  assert.equal(row.forcedDrawReply,null); assert.deepEqual(row.playedScore,cp(1));
+  assert.equal(row.quality,'unscored'); assert.equal(row.cpLoss,null);
+});
+
+test('one optional drawing capture and claimable 50-move threshold do not prove a forced draw', async () => {
+  for (const [fen,san,uci,candidates,draws] of [
+    ['8/8/8/3k4/8/8/5Q2/6K1 w - - 0 1','Qd4+','f2d4',3,1],
+    ['7k/p7/5KQ1/8/8/8/8/8 w - - 99 1','Qg8+','g6g8',1,0]
+  ]) {
+    const game=parsePgn('[SetUp "1"]\n[FEN "'+fen+'"]\n\n1. '+san+' *');
+    const beforeReply=new Chess(game.moves[0].fen), replies=beforeReply.moves({verbose:true});
+    assert.equal(replies.length,candidates);
+    assert.equal(replies.filter(x=>new Chess(x.after).isInsufficientMaterial()).length,draws);
+    const row=(await reviewWith(root,game,{},simulated([result(candidate(uci,cp(51)))]).create)).rows[0];
+    assert.equal(row.terminal,null); assert.equal(row.forcedDrawReply,null); assert.equal(row.bestForcedDrawReply,null);
+    assert.deepEqual(row.playedScore,cp(51)); assert.deepEqual(row.whiteScore,cp(51));
+  }
 });

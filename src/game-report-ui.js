@@ -8,7 +8,7 @@
     'missed-mate':'Missed mate','allowed-mate':'Allowed mate','mate-line':'Mate line',unscored:'Unscored'};
   const label = r => r.moveNumber+(r.color==='w'?'. ':'... ')+r.san;
   const fmt = s => !s ? 'Unscored' : s.type==='mate' ? (s.value<0?'−':'')+'M'+Math.abs(s.value) : (s.value>0?'+':'')+(s.value/100).toFixed(2);
-  const scoreText = (r,s) => r.terminal==='checkmate' ? (r.color==='w'?'White mates':'Black mates') : (r.terminal==='stalemate'||r.terminal==='insufficient-material')?'Draw':fmt(s);
+  const scoreText = (r,s) => r.forcedDrawReply ? 'Forced draw' : r.terminal==='checkmate' ? (r.color==='w'?'White mates':'Black mates') : (r.terminal==='stalemate'||r.terminal==='insufficient-material')?'Draw':fmt(s);
   const rowsEl=el('gameReviewRows'), detail=el('gameReviewDetail'), chart=el('gameReviewChart');
   let game=null, run=0, busy=false, stopping=false, rows=[], active=0, summary=null, timer=0, fenRecord=null;
   const turns = () => summary?.turningPoints || [];

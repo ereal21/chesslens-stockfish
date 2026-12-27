@@ -148,3 +148,17 @@ test('report retains mover perspective, labels unscored rows and leaves mate sym
   assert.match(md,/M means mate/);
   assert.match(serializeReview([]),/No verified moves to export/);
 });
+
+test('report verifies the forced draw from the position rather than trusting notes or a stale search score', () => {
+  const r = row('7k/8/5KQ1/8/8/8/8/8 w - - 0 1', 'Qg8+', 'Qg7#', {
+    quality:'missed-mate', bestScore:mate(1), playedScore:cp(900), cpLoss:null,
+    playedLine:['Qg8+'], forcedDrawReply:{san:'PRIVATE_REPLY', reason:'private_reason'}
+  });
+  const md = serializeReview([r]);
+  assert.match(md, /Kxg8 is the only legal reply, captures the queen on g8, and leads to insufficient material for checkmate/);
+  assert.match(md, /played 0\.00, engine Qg7# \+M1/);
+  assert.doesNotMatch(md, /did not find a forced mate|PRIVATE_REPLY|private_reason|played \+9\.00/);
+  const partial = serializeReview([{...r,quality:'unscored',bestScore:null,comparison:'incomplete'}]);
+  assert.match(partial,/unscored; played draw proved: 0\.00/);
+  assert.match(partial,/Board proof: Kxg8 is the only legal reply/);
+});

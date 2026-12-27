@@ -1,6 +1,7 @@
 'use strict';
 
 const { validatePosition } = require('./position');
+const { Chess } = require('chess.js');
 
 const SIDE = { w: 'White', b: 'Black' };
 const PIECE = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
@@ -77,7 +78,32 @@ function legalLine(before, tokens, expectedFirst) {
   return { text: labels.join(' '), moves: played };
 }
 
-function describePlayed(before, board, move) {
+// The existence of a single forced reply is not enough to prove a draw.
+// Replay it and require an automatic ending independent of search horizon.
+// Deliberately exclude claimable draws and repetition history not in the FEN.
+function exactDraw(board) {
+  const reason = b => b.isCheckmate() ? null : b.isStalemate() ? 'stalemate' :
+    b.isInsufficientMaterial() ? 'insufficient-material' : null;
+  if (board.isCheckmate()) return null;
+  const immediate = reason(board);
+  if (immediate) return { reason: immediate, san: null };
+  const replies = board.moves({ verbose:true });
+  if (replies.length !== 1) return null;
+  const reply = replies[0], ending = reason(new Chess(reply.after));
+  const capture = reply.captured ? 'captures the ' + PIECE[reply.captured] + ' on ' +
+    (reply.isEnPassant() ? reply.to[0] + reply.from[1] : reply.to) + ', and ' : '';
+  return ending ? { reason: ending, san: reply.san, capture } : null;
+}
+
+function exactDrawFact(draw) {
+  if (!draw) return null;
+  const ending = draw.reason === 'stalemate' ? 'stalemate' : 'insufficient material for checkmate';
+  return draw.san ? draw.san + ' is the only legal reply' + (draw.capture ? ', ' + draw.capture : ' and ') +
+    'leads to ' + ending + ': a forced draw proved by the board.' :
+    'The move results in ' + ending + ': an automatic draw proved by the board.';
+}
+
+function describePlayed(before, board, move, draw) {
   const who = SIDE[move.color], other = SIDE[opposite(move.color)], facts = [];
   let headline;
   if (move.isKingsideCastle() || move.isQueensideCastle()) {
@@ -96,7 +122,8 @@ function describePlayed(before, board, move) {
   }
   if (move.promotion) facts.push('The pawn promoted to a ' + PIECE[move.promotion] + ' on ' + move.to + '.');
   const isCheck = board.isCheck();
-  if (isCheck) {
+  if (draw) facts.push((isCheck ? 'Check. ' : '') + exactDrawFact(draw));
+  else if (isCheck) {
     const replies = board.moves();
     if (!replies.length) facts.push('Checkmate. ' + other + ' is in check with no legal reply.');
     else if (replies.length === 1) facts.push('Check. ' + replies[0] + ' is the only legal reply.');
@@ -131,7 +158,8 @@ function explainMove(row) {
     if (!move || (row.san && move.san !== row.san) || (row.color && move.color !== row.color) ||
       (row.afterFen && board.fen() !== validatePosition(row.afterFen).fen())) return fallback;
   } catch { return fallback; }
-  const { headline, facts } = describePlayed(before, board, move), details = [];
+  const draw = exactDraw(board);
+  const { headline, facts } = describePlayed(before, board, move, draw), details = [];
   const quality = qOf(row);
   const best = safeMove(validatePosition(row.beforeFen), row.bestUci || row.bestSan);
   const who = SIDE[move.color], other = SIDE[opposite(move.color)];
@@ -142,16 +170,17 @@ function explainMove(row) {
   if (quality === 'unscored') {
     details.push('No comparable engine score was available for this move. The board facts above do not grade it.');
   } else if (best && uci(best) === uci(move)) {
-    details.push('The recorded move matches Stockfish’s first choice' + depth + '.');
+    details.push("The recorded move matches Stockfish's first choice" + depth + '.');
   } else if (subject && quality === 'missed-mate' && bestMate && row.bestScore.value > 0) {
     details.push('Stockfish found a forced mate for ' + who + ' beginning with ' + subject + depth +
-      ', but did not find a forced mate for ' + who + ' after the recorded move in this search.');
+      (draw ? ', but the recorded move instead leads to the draw proved above.' :
+        ', but did not find a forced mate for ' + who + ' after the recorded move in this search.'));
   } else if (subject && quality === 'allowed-mate' && playedMate && row.playedScore.value < 0) {
     details.push('After ' + move.san + ', Stockfish found a forced mate for ' + other + depth +
       '; it did not report that mate against ' + subject + ' in the comparison.');
   } else if (subject && Number.isFinite(row.cpLoss) && row.cpLoss >= 0 &&
              row.bestScore?.type === 'cp' && row.playedScore?.type === 'cp') {
-    details.push('Stockfish’s estimate' + depth + ' favored ' + subject + ' over ' + move.san + ' by ' +
+    details.push("Stockfish's estimate" + depth + ' favored ' + subject + ' over ' + move.san + ' by ' +
       (row.cpLoss / 100).toFixed(2) + ' pawn units for ' + who + '. This is an evaluation gap, not material lost.');
     if (row.cpLoss === 0) details[details.length - 1] = 'The comparison found no measurable evaluation loss for ' +
       move.san + ' relative to ' + subject + depth + '.';
@@ -164,7 +193,7 @@ function explainMove(row) {
   if (bestIsDifferent && quality !== 'unscored') {
     const playedLine = legalLine(row.beforeFen, row.playedLine, move);
     const reply = playedLine?.moves[1];
-    if (reply && (reply.captured || reply.promotion || /[+#]$/.test(reply.san))) {
+    if (reply && !draw && (reply.captured || reply.promotion || /[+#]$/.test(reply.san))) {
       const events = [];
       if (reply.captured) events.push('captures the ' + PIECE[reply.captured] + ' on ' +
         (reply.isEnPassant() ? reply.to[0] + reply.from[1] : reply.to));
@@ -201,4 +230,4 @@ function summarizeReview(rows) {
     turningPoints: candidates.slice(0, 3).map(c => c.ply) };
 }
 
-module.exports = { explainMove, explainPosition, summarizeReview };
+module.exports = { explainMove, explainPosition, summarizeReview, exactDraw, exactDrawFact };

@@ -1,7 +1,7 @@
 'use strict';
 
 const { validatePosition } = require('./position');
-const { explainMove, summarizeReview } = require('./review-explain');
+const { explainMove, summarizeReview, exactDraw, exactDrawFact } = require('./review-explain');
 
 const LIMIT = 1024;
 const CP_GRADES = ['inaccuracy', 'mistake', 'blunder'];
@@ -73,15 +73,20 @@ function verifiedRow(row) {
     const actual = tryMove(source, row.playedUci);
     if (!actual || actual.san !== row.san || source.fen() !== boardAt(row.afterFen).fen()) return null;
 
-    let best = tryMove(boardAt(beforeFen), row.bestUci);
+    const draw = exactDraw(source), bestBoard = boardAt(beforeFen);
+    let best = tryMove(bestBoard, row.bestUci);
     if (!best || !UCI.test(row.bestUci) || best.san !== row.bestSan) best = null;
-    const assessment = comparable(row, actual, best, source.isCheckmate()) ||
+    const bestDraw = best ? exactDraw(bestBoard) : null;
+    const normalized = { ...row, playedScore: draw ? { type:'cp', value:0 } : row.playedScore,
+      bestScore: bestDraw ? { type:'cp', value:0 } : row.bestScore };
+    const assessment = comparable(normalized, actual, best, source.isCheckmate()) ||
       { quality: 'unscored', bestScore: null, playedScore: null, cpLoss: null, depth: null };
     // Never use unscored alternatives as answers or imply they were better.
     if (assessment.quality === 'unscored') best = null;
 
-    const normalizeLine = (tokens, first) => {
+    const normalizeLine = (tokens, first, proof) => {
       if (!first) return [];
+      if (proof) return proof.san ? [first.san, proof.san] : [first.san];
       if (!Array.isArray(tokens) || tokens.length === 0) return [first.san];
       const board = boardAt(beforeFen), out = [];
       for (let i = 0; i < Math.min(tokens.length, 10); i++) {
@@ -95,7 +100,8 @@ function verifiedRow(row) {
     return {
       ply: row.ply, moveNumber, color, beforeFen, afterFen: source.fen(), san: actual.san, playedUci: actual.lan,
       bestSan: best?.san || null, bestUci: best?.lan || null,
-      bestLine: normalizeLine(row.bestLine, best), playedLine: normalizeLine(row.playedLine, actual),
+      bestLine: normalizeLine(row.bestLine, best, bestDraw), playedLine: normalizeLine(row.playedLine, actual, draw),
+      draw,
       ...assessment
     };
   } catch { return null; }
@@ -184,7 +190,7 @@ function serializeReview(rows, { format = 'markdown', total, status } = {}) {
   if (status === 'budget') lines.push('Time limit reached. This is a partial report.');
   else if (status === 'canceled') lines.push('Review canceled. This is a partial report.');
   else if (hasTotal && summary.reviewed < total) lines.push('This is a partial report.');
-  lines.push('Scores are estimates from the mover perspective; positive is favorable to the mover. M means mate (signed); it is not a pawn score.', '');
+  lines.push('Scores are estimates from the mover perspective; positive is favorable to the mover. Automatic draws proved by the board are exactly 0.00. M means mate (signed); it is not a pawn score.', '');
   for (const side of ['w', 'b']) {
     const count = Object.entries(summary.counts[side]).map(([q,n]) => q.replace(/-/g,' ') + ': ' + n).join(', ');
     lines.push(SIDE[side] + ': ' + (count || 'no reviewed moves'));
@@ -199,7 +205,9 @@ function serializeReview(rows, { format = 'markdown', total, status } = {}) {
   lines.push('', heading(2, 'Reviewed moves'));
   for (const row of r) {
     lines.push('- ' + label(row) + ': ' + row.quality.replace(/-/g,' ') +
-      (row.quality === 'unscored' ? '' : '; played ' + fmt(row.playedScore) + ', engine ' + row.bestSan + ' ' + fmt(row.bestScore)));
+      (row.quality === 'unscored' ? (row.draw ? '; played draw proved: 0.00' : '') :
+        '; played ' + fmt(row.playedScore) + ', engine ' + row.bestSan + ' ' + fmt(row.bestScore)));
+    if (row.draw && !summary.turningPoints.includes(row.ply)) lines.push('  Board proof: ' + exactDrawFact(row.draw));
     if (row.bestLine.length && row.bestLine.length > 1) lines.push('  Possible engine line: ' + row.bestLine.join(' '));
   }
   if (!r.length) lines.push('No verified moves to export.');

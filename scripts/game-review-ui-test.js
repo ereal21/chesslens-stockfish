@@ -33,7 +33,6 @@ async function run() {
     app=await electron.launch({executablePath:env.CHESS_CAPTURE_EXE||require('electron'),
       args:env.CHESS_CAPTURE_EXE?[]:[root],env});
     const p=await app.firstWindow(); p.setDefaultTimeout(25000);
-    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false));
     const errors=[]; p.on('pageerror',err=>errors.push(err.message));
     const el=id=>p.locator('#'+id);
     const rows=p.locator('#gameReviewRows button[data-ply]');
@@ -43,9 +42,11 @@ async function run() {
     const waitRows=async n=>p.waitForFunction(count=>document.querySelectorAll('#gameReviewRows button[data-ply]').length===count,n);
     const waitFen=async fen=>p.waitForFunction(f=>document.querySelector('#fenInput').value===f,fen);
     const review=async n=>{await el('gameReviewStart').click();await waitRows(n);};
-    await app.evaluate(({ipcMain,dialog})=>{
-      globalThis.qaCaptureCount=0;globalThis.qaSaveCount=0;
-      dialog.showSaveDialog=async()=>{globalThis.qaSaveCount++;return {canceled:true};};
+    await app.evaluate(({ipcMain,dialog,clipboard})=>{
+      globalThis.qaCaptureCount=0;globalThis.qaSaveCount=0;globalThis.qaCopied=[];
+      const copyStub=text=>{globalThis.qaCopied.push(text);}; // never access the real clipboard
+      clipboard.writeText=copyStub;if(clipboard.writeText!==copyStub)throw Error('Clipboard test isolation unavailable.');
+      dialog.showSaveDialog=async()=>{globalThis.qaSaveCount++;return globalThis.qaSavePath?{canceled:false,filePath:globalThis.qaSavePath}:{canceled:true};};
       for(const channel of ['watch','capture']){
         ipcMain.removeHandler(channel); ipcMain.handle(channel,()=>{++globalThis.qaCaptureCount;return {ok:false,error:'Synthetic offline review only.'};});
       }
@@ -75,11 +76,6 @@ async function run() {
       svg.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:target.x,clientY:target.y}));});
     await waitFen(m[1].after);await rows.nth(3).click();await waitFen(m[3].after);
     assert.match(await rows.nth(3).innerText(),/checkmate|black (wins|mates)/i);
-    if(process.env.CHESSLENS_QA_SCREENSHOT){
-      const clip=await el('gameReviewPanel').evaluate(n=>{const r=n.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1};});
-      const cdp=await p.context().newCDPSession(p), snap=await cdp.send('Page.captureScreenshot',{format:'png',clip,captureBeyondViewport:true});
-      await cdp.detach();await fs.writeFile(process.env.CHESSLENS_QA_SCREENSHOT,Buffer.from(snap.data,'base64'));
-    }
     assert.ok(!(await p.locator('body').innerText()).includes('QA_PRIVATE_GAME_TAG'));
     assert.equal(await p.evaluate(()=>JSON.stringify(localStorage).includes('QA_PRIVATE_GAME_TAG')),false);
     await el('exportReview').click();await el('exportDialog').waitFor({state:'visible'});
@@ -87,7 +83,16 @@ async function run() {
     assert.doesNotMatch(md,/QA_PRIVATE_GAME_TAG|SYNTH_PLAYER_NAME|SYNTH_PRIVATE_COMMENT|C:\/Synthetic|secret-file\.pgn|\[Event|\[White|\[Site/);
     assert.equal(await app.evaluate(()=>globalThis.qaSaveCount),0);await el('saveExport').click();
     await p.waitForFunction(()=>/no file saved/i.test(document.querySelector('#exportStatus').textContent));
-    assert.equal(await app.evaluate(()=>globalThis.qaSaveCount),1);await el('closeExport').click();
+    assert.equal(await app.evaluate(()=>globalThis.qaSaveCount),1);
+    const saved=path.join(temp,'synthetic-reviewed-game.md');
+    await assert.rejects(fs.stat(saved),{code:'ENOENT'});
+    assert.deepEqual(await app.evaluate(()=>globalThis.qaCopied),[]);
+    await el('copyExport').click();await p.waitForFunction(()=>/copied/i.test(document.querySelector('#exportStatus').textContent));
+    assert.deepEqual(await app.evaluate(()=>globalThis.qaCopied),[md]);
+    await app.evaluate((_,value)=>{globalThis.qaSavePath=value;},saved);
+    await el('saveExport').click();await p.waitForFunction(()=>/report saved/i.test(document.querySelector('#exportStatus').textContent));
+    assert.equal(await fs.readFile(saved,'utf8'),md);
+    assert.equal(await app.evaluate(()=>globalThis.qaSaveCount),2);await el('closeExport').click();
     console.log('PASS review, trend navigation, terminal labels, private Markdown export');
     // Bad replacement must not erase the existing report or the recorded selection.
     await open();await el('pgnInput').fill('1. e4 Ke1 *');await el('pgnImport').click();
@@ -159,7 +164,8 @@ async function run() {
     await el('fenNotes').waitFor({state:'visible'});
     assert.ok((await el('fenNotes').innerText()).trim().length>0,'pasted FEN has a factual position report');
     assert.equal(await app.evaluate(()=>globalThis.qaCaptureCount),0);
-    assert.equal(await app.evaluate(()=>globalThis.qaSaveCount),1,'no automatic export');
+    assert.equal(await app.evaluate(()=>globalThis.qaSaveCount),2,'no automatic export');
+    assert.equal(await app.evaluate(()=>globalThis.qaCopied.length),1,'no automatic copying');
     assert.deepEqual(errors,[]);
     console.log('PASS real offline Electron/Stockfish game review: move explanations, chart, correct navigation, opposite-side mate, missed mate/stalemate, cancel/reimport, privacy, FEN notes, zero capture.');
   } finally {
